@@ -6,7 +6,7 @@ on:
       target:
         description: 'Build target'
         required: true
-        default: 'lineage_zenlte'  # CRITICAL FIX: Changed from evolution_zenlte
+        default: 'lineage_zenlte'
       variant:
         description: 'Build variant (user, userdebug, eng)'
         default: 'userdebug'
@@ -49,7 +49,6 @@ jobs:
           git config --global user.name "GitHub Actions"
           git config --global user.email "actions@github.com"
           
-          # Evolution X Android 13 branch is 'tiramisu'
           repo init -u https://github.com/Evolution-X/manifest.git -b tiramisu --git-lfs --depth=1 --partial-clone --clone-filter=blob:none
           
           mkdir -p .repo/local_manifests
@@ -64,6 +63,15 @@ jobs:
           chmod +x apply.sh
           ./apply.sh
           cd ..
+
+      - name: 🔧 Fix obsolete SELinux variable for Android 13
+        run: |
+          # The variable BOARD_PLAT_PRIVATE_SEPOLICY_DIR is deprecated in Android 13
+          # We replace it with SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS in the common tree
+          sed -i 's/BOARD_PLAT_PRIVATE_SEPOLICY_DIR/SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS/g' device/samsung/universal7420-common/BoardConfigCommon.mk
+          
+          echo "Patch applied. Verifying change:"
+          grep -n "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS" device/samsung/universal7420-common/BoardConfigCommon.mk
 
       - name: 🪄 DELETE .repo to save space
         run: |
