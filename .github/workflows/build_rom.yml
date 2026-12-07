@@ -1,54 +1,98 @@
-name: Build Custom ROM for Exynos 7420
+name: Build Evolution X 13
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target (e.g. evolution_zenlte)'
+        required: true
+        default: 'evolution_zenlte'
+      variant:
+        description: 'Build variant (user, userdebug, eng)'
+        default: 'userdebug'
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    
+    runs-on: ubuntu-22.04
     steps:
-    - name: Checkout Repository
-      uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-    - name: Clean Up Server Disk Space
-      run: |
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-        sudo apt-get clean
+      - name: Absolute Maximum Disk Cleanup
+        run: |
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/local/share/chromium
+          sudo docker system prune -af
+          sudo apt-get clean
+          sudo swapoff -a || true
+          sudo rm -f /swapfile || true
+          df -h /
 
-    - name: Install Android Build Dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib \
-        gcc-multilib git gnupg gperf lib32ncurses5-dev lib32z1-dev libgl1-mesa-dev \
-        libxml2-utils xsltproc zip zlib1g-dev openjdk-11-jdk repo
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-17-jdk
 
-    - name: Initialize LineageOS Source & Local Manifest
-      run: |
-        mkdir -p ~/rom
-        cd ~/rom
-        repo init -u https://github.com/LineageOS/android.git -b lineage-21.0 --git-lfs
-        
-        mkdir -p .repo/local_manifests
-        echo '<?xml version="1.0" encoding="UTF-8"?>
-        <manifest>
-          <project path="device/samsung/zenlte" name="Haldexx/device_samsung_zenlte" remote="github" />
-        </manifest>' > .repo/local_manifests/zenlte.xml
+      - name: Setup Repo Tool
+        run: |
+          mkdir -p ~/bin
+          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
 
-    - name: Sync Source Code
-      run: |
-        cd ~/rom
-        repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+      - name: Sync Evolution X Source (Android 13)
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          
+          # Branch 'tiramisu' is for Evolution X Android 13
+          repo init -u https://github.com/Evolution-X/manifest.git -b tiramisu --git-lfs --depth=1 --partial-clone --clone-filter=blob:none
+          
+          mkdir -p .repo/local_manifests
+          cp local_manifest.xml .repo/local_manifests/local_manifest.xml
+          
+          repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags
 
-    - name: Build the ROM
-      run: |
-        cd ~/rom
-        source build/envsetup.sh
-        lunch lineage_zenlte-userdebug
-        mka bacon -j$(nproc --all)
+      - name: Apply Exynos 7420 Patches
+        run: |
+          # Use the lineage-20.0 patches for Android 13
+          git clone https://github.com/samsungexynos7420/7420_patches -b lineage-20.0
+          cd 7420_patches
+          chmod +x apply.sh
+          ./apply.sh
+          cd ..
 
-    - name: Upload Finished ROM Zip
-      uses: actions/upload-artifact@v4
-      with:
-        name: LineageOS-S6EdgePlus
-        path: ~/rom/out/target/product/zenlte/*.zip
+      - name: 🪄 DELETE .repo to save space
+        run: |
+          rm -rf .repo
+          df -h /
+
+      - name: 🧠 Create 16GB Swap File (Crucial for Memory)
+        run: |
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
+      - name: Build ROM (Memory-Optimized)
+        run: |
+          source build/envsetup.sh
+          lunch ${{ github.event.inputs.target }}-${{ github.event.inputs.variant }}
+          
+          export USE_CCACHE=0
+          export _JAVA_OPTIONS="-Xmx4g"
+          
+          # -j2 limits parallel jobs to prevent memory crashes
+          make bacon -j2
+
+      - name: Upload ROM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EvolutionX-${{ github.event.inputs.target }}
+          path: out/target/product/*/*.zip
+          retention-days: 7
