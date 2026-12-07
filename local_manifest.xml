@@ -1,6 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <manifest>
-  <project name="samsungexynos7420/android_device_samsung_zenlte" path="device/samsung/zenlte" remote="github" revision="lineage-20.0" />
-  <project name="samsungexynos7420/android_device_samsung_universal7420-common" path="device/samsung/universal7420-common" remote="github" revision="lineage-20.0" />
-  <project name="samsungexynos7420/android_kernel_samsung_universal7420" path="kernel/samsung/universal7420" remote="github" revision="lineage-20.0" />
+  <!-- Device Tree for Samsung Galaxy S6 Edge+ (zenlte) -->
+  <project name="samsungexynos7420/android_device_samsung_zenlte" path="device/samsung/zenlte" remote="github" revision="lineage-18.1-unify" />
+  
+  <!-- Common Device Tree for Exynos 7420 platform -->
+  <project name="samsungexynos7420/android_device_samsung_universal7420-common" path="device/samsung/universal7420-common" remote="github" revision="lineage-19.1-unify" />
+  
+  <!-- Kernel for Exynos 7420 -->
+  <project name="samsungexynos7420/android_kernel_samsung_universal7420" path="kernel/samsung/universal7420" remote="github" revision="lineage-20.0-unify-clang-2" />
 </manifest>
