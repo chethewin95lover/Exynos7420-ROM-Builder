@@ -8,4 +8,7 @@
   
   <!-- Kernel for Exynos 7420 -->
   <project name="samsungexynos7420/android_kernel_samsung_universal7420" path="kernel/samsung/universal7420" remote="github" revision="lineage-20.0-unify-clang-2" />
+
+  <!-- Vendor blobs for universal7420 (CRITICAL FIX) -->
+  <project name="samsungexynos7420/proprietary_vendor_samsung" path="vendor/samsung" remote="github" revision="lineage-19.1" />
 </manifest>
