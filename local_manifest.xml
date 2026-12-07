@@ -14,4 +14,7 @@
 
   <!-- Hardware Configuration (Provides BoardConfig7420.mk) -->
   <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_config" path="hardware/samsung_slsi-linaro/config" remote="github" revision="lineage-19.1" />
+
+  <!-- SEPolicy for Samsung SLSI (Provides sepolicy.mk) -->
+  <project name="samsungexynos7420/android_device_samsung_slsi_sepolicy" path="device/samsung_slsi/sepolicy" remote="github" revision="lineage-19.1" />
 </manifest>
