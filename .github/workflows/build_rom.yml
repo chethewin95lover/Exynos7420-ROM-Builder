@@ -130,7 +130,7 @@ jobs:
           export USE_CCACHE=0
           export _JAVA_OPTIONS="-Xmx4g"
           
-          # This tells the compiler to keep going even if it finds other missing pieces
+          # THE FIX: Ignore the missing libsecril-client so it doesn't crash
           export ALLOW_MISSING_DEPENDENCIES=true
           
           make bacon -j2
