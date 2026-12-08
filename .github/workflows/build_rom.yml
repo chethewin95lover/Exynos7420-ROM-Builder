@@ -116,6 +116,14 @@ jobs:
             done
           done
 
+      - name: 🔧 Remove audio.a2dp.default for Android 13
+        run: |
+          echo "Removing audio.a2dp.default from PRODUCT_PACKAGES..."
+          # Find the file that contains the package list and remove the line
+          sed -i '/audio.a2dp.default/d' device/samsung/universal7420-common/universal7420.mk
+          echo "Patch applied. Verifying removal:"
+          grep -n "audio.a2dp.default" device/samsung/universal7420-common/universal7420.mk || echo "Success: audio.a2dp.default removed."
+
       - name: 🪄 DELETE .repo to save space
         run: |
           rm -rf .repo
