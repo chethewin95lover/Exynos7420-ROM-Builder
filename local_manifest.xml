@@ -12,9 +12,6 @@
   <!-- Vendor blobs for universal7420 -->
   <project name="samsungexynos7420/proprietary_vendor_samsung" path="vendor/samsung" remote="github" revision="lineage-19.1" />
 
-  <!-- Hardware Configuration (Provides BoardConfig7420.mk) -->
-  <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_config" path="hardware/samsung_slsi-linaro/config" remote="github" revision="lineage-19.1" />
-
-  <!-- SEPolicy for Samsung SLSI (Provides sepolicy.mk) -->
-  <project name="samsungexynos7420/android_device_samsung_slsi_sepolicy" path="device/samsung_slsi/sepolicy" remote="github" revision="lineage-19.1" />
+  <!-- Samsung Hardware (RIL, audio, etc.) - THE FIX -->
+  <project name="samsungexynos7420/android_hardware_samsung" path="hardware/samsung" remote="github" revision="lineage-18.1" />
 </manifest>
