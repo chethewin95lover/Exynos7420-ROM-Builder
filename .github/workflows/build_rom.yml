@@ -68,20 +68,25 @@ jobs:
         run: |
           sed -i 's/BOARD_PLAT_PRIVATE_SEPOLICY_DIR/SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS/g' device/samsung/universal7420-common/BoardConfigCommon.mk
 
-      - name: 🔧 Fix libinit libbase include path for Android 13
+      - name: 🔧 Fix libinit libbase include path for Android 13 (Safe)
         run: |
-          TARGET_BP="device/samsung/zenlte/init/Android.bp"
+          python3 -c '
+          import os
+          filepath = "device/samsung/zenlte/init/Android.bp"
+          with open(filepath, "r") as f:
+              content = f.read()
           
-          # 1. Point the old include path to the new libbase location
-          sed -i 's|system/core/base/include|system/libbase/include|g' "$TARGET_BP"
+          # 1. Change the old path to the new one
+          content = content.replace("system/core/base/include", "system/libbase/include")
           
-          # 2. Ensure the correct header library is used
-          if ! grep -q 'libbase_headers' "$TARGET_BP"; then
-            sed -i '/cc_library_static {/,/}/ s/}/    header_libs: ["libbase_headers"],\n}/' "$TARGET_BP"
-          fi
-          
-          echo "Patched $TARGET_BP successfully:"
-          grep -n "libbase" "$TARGET_BP"
+          # 2. Safely add header_libs right after the opening brace
+          if "libbase_headers" not in content:
+              content = content.replace("cc_library_static {", "cc_library_static {\n    header_libs: [\"libbase_headers\"],", 1)
+              
+          with open(filepath, "w") as f:
+              f.write(content)
+          print("Patched Android.bp successfully!")
+          '
 
       - name: 🪄 DELETE .repo to save space
         run: |
