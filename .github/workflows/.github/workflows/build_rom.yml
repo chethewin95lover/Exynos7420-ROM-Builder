@@ -1,1 +1,33 @@
 
+      - name: Sync Evolution X Source (Android 13)
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          
+          repo init -u https://github.com/Evolution-X/manifest.git -b tiramisu --git-lfs --depth=1 --partial-clone --clone-filter=blob:none
+          
+          mkdir -p .repo/local_manifests
+          cp local_manifest.xml .repo/local_manifests/local_manifest.xml
+          
+          # --- Auto-Retry Logic Start ---
+          MAX_RETRIES=3
+          for i in $(seq 1 $MAX_RETRIES); do
+            echo "=== Sync attempt $i of $MAX_RETRIES ==="
+            if repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags; then
+              echo "=== Sync succeeded on attempt $i ==="
+              break
+            else
+              echo "=== Sync attempt $i failed. Cleaning up and retrying... ==="
+              # Delete the specific broken project so it doesn't get stuck on the next try
+              rm -rf .repo/project-objects/platform/prebuilts/remoteexecution-client.git
+              rm -rf .repo/projects/platform/prebuilts/remoteexecution-client.git
+              rm -rf prebuilts/remoteexecution-client/.git
+              
+              if [ $i -eq $MAX_RETRIES ]; then
+                echo "=== All $MAX_RETRIES sync attempts failed. Exiting. ==="
+                exit 1
+              fi
+              sleep 10
+            fi
+          done
+          # --- Auto-Retry Logic End ---
