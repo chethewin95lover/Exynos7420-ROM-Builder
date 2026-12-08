@@ -1,3 +1,49 @@
+name: Build Evolution X 13
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target'
+        required: true
+        default: 'lineage_zenlte'
+      variant:
+        description: 'Build variant (user, userdebug, eng)'
+        default: 'userdebug'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Absolute Maximum Disk Cleanup
+        run: |
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/local/share/chromium
+          sudo docker system prune -af
+          sudo apt-get clean
+          sudo swapoff -a || true
+          sudo rm -f /swapfile || true
+          df -h /
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-17-jdk
+
+      - name: Setup Repo Tool
+        run: |
+          mkdir -p ~/bin
+          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
+
       - name: Sync Evolution X Source (Android 13)
         run: |
           git config --global user.name "GitHub Actions"
@@ -8,7 +54,7 @@
           mkdir -p .repo/local_manifests
           cp local_manifest.xml .repo/local_manifests/local_manifest.xml
           
-          # --- Auto-Retry Logic Start ---
+          # Auto-Retry Logic for network hiccups
           MAX_RETRIES=3
           for i in $(seq 1 $MAX_RETRIES); do
             echo "=== Sync attempt $i of $MAX_RETRIES ==="
@@ -17,7 +63,6 @@
               break
             else
               echo "=== Sync attempt $i failed. Cleaning up and retrying... ==="
-              # Delete the specific broken project so it doesn't get stuck on the next try
               rm -rf .repo/project-objects/platform/prebuilts/remoteexecution-client.git
               rm -rf .repo/projects/platform/prebuilts/remoteexecution-client.git
               rm -rf prebuilts/remoteexecution-client/.git
@@ -29,4 +74,64 @@
               sleep 10
             fi
           done
-          # --- Auto-Retry Logic End ---
+
+      - name: Apply Exynos 7420 Patches (Android 13)
+        run: |
+          git clone https://github.com/samsungexynos7420/7420_patches -b lineage-20.0
+          cd 7420_patches
+          chmod +x apply.sh
+          ./apply.sh
+          cd ..
+
+      - name: 🔧 Fix obsolete SELinux variable for Android 13
+        run: |
+          sed -i 's/BOARD_PLAT_PRIVATE_SEPOLICY_DIR/SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS/g' device/samsung/universal7420-common/BoardConfigCommon.mk
+
+      - name: 🔧 Fix libinit libbase include path for Android 13 (Safe)
+        run: |
+          python3 -c '
+          filepath = "device/samsung/zenlte/init/Android.bp"
+          with open(filepath, "r") as f:
+              content = f.read()
+          
+          # Change the old path to the new one
+          content = content.replace("system/core/base/include", "system/libbase/include")
+          
+          # Safely add header_libs right after the opening brace
+          if "libbase_headers" not in content:
+              content = content.replace("cc_library_static {", "cc_library_static {\n    header_libs: [\"libbase_headers\"],", 1)
+              
+          with open(filepath, "w") as f:
+              f.write(content)
+          print("Patched Android.bp successfully!")
+          '
+
+      - name: 🪄 DELETE .repo to save space
+        run: |
+          rm -rf .repo
+          df -h /
+
+      - name: 🧠 Create 16GB Swap File
+        run: |
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
+      - name: Build ROM (Memory-Optimized)
+        run: |
+          source build/envsetup.sh
+          lunch ${{ github.event.inputs.target }}-${{ github.event.inputs.variant }}
+          
+          export USE_CCACHE=0
+          export _JAVA_OPTIONS="-Xmx4g"
+          
+          make bacon -j2
+
+      - name: Upload ROM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EvolutionX-${{ github.event.inputs.target }}
+          path: out/target/product/*/*.zip
+          retention-days: 7
