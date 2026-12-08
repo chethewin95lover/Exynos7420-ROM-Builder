@@ -66,12 +66,22 @@ jobs:
 
       - name: 🔧 Fix obsolete SELinux variable for Android 13
         run: |
-          # The variable BOARD_PLAT_PRIVATE_SEPOLICY_DIR is deprecated in Android 13
-          # We replace it with SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS in the common tree
           sed -i 's/BOARD_PLAT_PRIVATE_SEPOLICY_DIR/SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS/g' device/samsung/universal7420-common/BoardConfigCommon.mk
+
+      - name: 🔧 Fix libinit libbase include path for Android 13
+        run: |
+          TARGET_BP="device/samsung/zenlte/init/Android.bp"
           
-          echo "Patch applied. Verifying change:"
-          grep -n "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS" device/samsung/universal7420-common/BoardConfigCommon.mk
+          # 1. Point the old include path to the new libbase location
+          sed -i 's|system/core/base/include|system/libbase/include|g' "$TARGET_BP"
+          
+          # 2. Ensure the correct header library is used
+          if ! grep -q 'libbase_headers' "$TARGET_BP"; then
+            sed -i '/cc_library_static {/,/}/ s/}/    header_libs: ["libbase_headers"],\n}/' "$TARGET_BP"
+          fi
+          
+          echo "Patched $TARGET_BP successfully:"
+          grep -n "libbase" "$TARGET_BP"
 
       - name: 🪄 DELETE .repo to save space
         run: |
@@ -94,7 +104,6 @@ jobs:
           export USE_CCACHE=0
           export _JAVA_OPTIONS="-Xmx4g"
           
-          # -j2 prevents the memory crash
           make bacon -j2
 
       - name: Upload ROM Artifact
