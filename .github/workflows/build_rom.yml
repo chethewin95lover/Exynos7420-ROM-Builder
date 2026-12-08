@@ -37,6 +37,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-17-jdk
 
+      - name: 🔧 Install missing libncurses5 for Clang
+        run: |
+          # The prebuilt Clang compiler requires the older libncurses5 library
+          # which is not installed by default on Ubuntu 22.04
+          sudo apt-get install -y libncurses5 libtinfo5
+          echo "libncurses5 installed successfully"
+
       - name: Setup Repo Tool
         run: |
           mkdir -p ~/bin
@@ -130,7 +137,7 @@ jobs:
           export USE_CCACHE=0
           export _JAVA_OPTIONS="-Xmx4g"
           
-          # THE FIX: Ignore the missing libsecril-client so it doesn't crash
+          # The safety net to ignore other missing dependencies
           export ALLOW_MISSING_DEPENDENCIES=true
           
           make bacon -j2
