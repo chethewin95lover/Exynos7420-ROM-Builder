@@ -12,6 +12,9 @@
   <!-- Vendor blobs for universal7420 -->
   <project name="samsungexynos7420/proprietary_vendor_samsung" path="vendor/samsung" remote="github" revision="lineage-19.1" />
 
-  <!-- Samsung Hardware (RIL, audio, etc.) - THE FIX -->
+  <!-- Samsung Hardware (RIL, audio, etc.) -->
   <project name="samsungexynos7420/android_hardware_samsung" path="hardware/samsung" remote="github" revision="lineage-18.1" />
+
+  <!-- Samsung SLI Hardware (THE FIX for BoardConfig7420.mk) -->
+  <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro" path="hardware/samsung_slsi-linaro" remote="github" revision="lineage-19.1" />
 </manifest>
