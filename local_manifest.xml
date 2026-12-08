@@ -13,8 +13,11 @@
   <project name="samsungexynos7420/proprietary_vendor_samsung" path="vendor/samsung" remote="github" revision="lineage-19.1" />
 
   <!-- Samsung Hardware (RIL, audio, etc.) -->
-  <project name="samsungexynos7420/android_hardware_samsung" path="hardware/samsung" remote="github" revision="lineage-18.1" />
+  <project name="samsungexynos7420/android_hardware_samsung" path="hardware/samsung" remote="github" revision="lineage-19.1" />
 
   <!-- Samsung SLI Config (contains BoardConfig7420.mk) -->
   <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_config" path="hardware/samsung_slsi-linaro/config" remote="github" revision="lineage-19.1" />
+
+  <!-- Samsung SLSI Sepolicy (THE FIX for sepolicy.mk) -->
+  <project name="LineageOS/android_device_samsung_slsi_sepolicy" path="device/samsung_slsi/sepolicy" remote="github" revision="lineage-19.1" />
 </manifest>
