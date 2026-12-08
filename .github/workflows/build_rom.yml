@@ -54,7 +54,6 @@ jobs:
           mkdir -p .repo/local_manifests
           cp local_manifest.xml .repo/local_manifests/local_manifest.xml
           
-          # Auto-Retry Logic for network hiccups
           MAX_RETRIES=3
           for i in $(seq 1 $MAX_RETRIES); do
             echo "=== Sync attempt $i of $MAX_RETRIES ==="
@@ -93,18 +92,22 @@ jobs:
           filepath = "device/samsung/zenlte/init/Android.bp"
           with open(filepath, "r") as f:
               content = f.read()
-          
-          # Change the old path to the new one
           content = content.replace("system/core/base/include", "system/libbase/include")
-          
-          # Safely add header_libs right after the opening brace
           if "libbase_headers" not in content:
               content = content.replace("cc_library_static {", "cc_library_static {\n    header_libs: [\"libbase_headers\"],", 1)
-              
           with open(filepath, "w") as f:
               f.write(content)
-          print("Patched Android.bp successfully!")
           '
+
+      - name: 🔧 Fix duplicate HIDL modules
+        run: |
+          for mod in android.hidl.base@1.0 android.hidl.manager@1.0; do
+            FILES=$(grep -rl "LOCAL_MODULE := $mod" device/samsung/universal7420-common/ || true)
+            for file in $FILES; do
+              echo "Renaming duplicate $mod in $file"
+              sed -i "s/LOCAL_MODULE := $mod/LOCAL_MODULE := ${mod}_legacy/g" $file
+            done
+          done
 
       - name: 🪄 DELETE .repo to save space
         run: |
