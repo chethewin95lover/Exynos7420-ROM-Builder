@@ -21,6 +21,9 @@
   <!-- Samsung SLSI Sepolicy -->
   <project name="LineageOS/android_device_samsung_slsi_sepolicy" path="device/samsung_slsi/sepolicy" remote="github" revision="lineage-19.1" />
 
-  <!-- Samsung SLSI Graphics (THE FIX for libvirtualdisplaymodule) -->
+  <!-- Samsung SLSI Graphics -->
   <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_graphics" path="hardware/samsung_slsi-linaro/graphics" remote="github" revision="lineage-20.0" />
+
+  <!-- Samsung Exynos 7420 specific hardware (THE FIX for libvirtualdisplaymodule) -->
+  <project name="fakemanoan/android_hardware_samsung_slsi_exynos7420" path="hardware/samsung_slsi/exynos7420" remote="github" revision="lineage-19.1" />
 </manifest>
