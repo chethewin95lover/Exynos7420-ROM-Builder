@@ -157,8 +157,9 @@ jobs:
           export _JAVA_OPTIONS="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
           
-          # Suppress format warnings being treated as errors
+          # Suppress format warnings being treated as errors for BOTH C and C++
           export CFLAGS="$CFLAGS -Wno-error=format"
+          export CXXFLAGS="$CXXFLAGS -Wno-error=format"
           
           make bacon -j2
 
