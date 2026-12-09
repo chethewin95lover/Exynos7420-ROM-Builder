@@ -129,11 +129,12 @@ jobs:
 
       - name: 🔧 Fix size_t format warnings in libhwc1
         run: |
-          echo "Patching size_t format specifiers in graphics HAL..."
-          # The compiler treats format mismatches as errors. 
-          # Replace %d with %zu for size_t variables in the external display modules.
-          find hardware/samsung_slsi-linaro/graphics -type f \( -name "ExynosExternalDisplay.cpp" -o -name "ExynosExternalDisplayModule.cpp" \) -exec sed -i 's/LogSize(%d)/LogSize(%zu)/g; s/width(%d)/width(%zu)/g; s/height(%d)/height(%zu)/g' {} +
-          echo "Patch applied successfully."
+          echo "Patching size_t format specifiers in libvpphdmi..."
+          # The commit 3774f17 fixes this by changing "layer %d" to "layer %zu"
+          # for the size_t variable 'i' in ExynosExternalDisplay.cpp.
+          find hardware/samsung_slsi-linaro/graphics/exynos7420/libvirtualdisplaymodule -type f -name "*.cpp" -exec sed -i 's/layer %d/layer %zu/g' {} +
+          echo "Patch applied. Verifying change:"
+          grep -rn "layer %zu" hardware/samsung_slsi-linaro/graphics/exynos7420/libvirtualdisplaymodule/ || echo "Pattern not found, check file paths."
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
