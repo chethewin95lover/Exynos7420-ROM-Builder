@@ -39,8 +39,6 @@ jobs:
 
       - name: 🔧 Install missing libncurses5 for Clang
         run: |
-          # The prebuilt Clang compiler requires the older libncurses5 library
-          # which is not installed by default on Ubuntu 22.04
           sudo apt-get install -y libncurses5 libtinfo5
           echo "libncurses5 installed successfully"
 
@@ -116,13 +114,19 @@ jobs:
             done
           done
 
-      - name: 🔧 Remove audio.a2dp.default for Android 13
+      - name: 🔧 Bulletproof removal of audio.a2dp.default
         run: |
-          echo "Removing audio.a2dp.default from PRODUCT_PACKAGES..."
-          # Find the file that contains the package list and remove the line
-          sed -i '/audio.a2dp.default/d' device/samsung/universal7420-common/universal7420.mk
-          echo "Patch applied. Verifying removal:"
-          grep -n "audio.a2dp.default" device/samsung/universal7420-common/universal7420.mk || echo "Success: audio.a2dp.default removed."
+          echo "Searching for audio.a2dp.default in all makefiles..."
+          # Find all .mk files in the device trees that contain audio.a2dp.default
+          FILES=$(grep -rl "audio.a2dp.default" device/samsung/ || true)
+          if [ -z "$FILES" ]; then
+            echo "audio.a2dp.default not found in device trees. Skipping patch."
+          else
+            for file in $FILES; do
+              echo "Removing audio.a2dp.default from $file"
+              sed -i '/audio.a2dp.default/d' "$file"
+            done
+          fi
 
       - name: 🪄 DELETE .repo to save space
         run: |
@@ -145,7 +149,6 @@ jobs:
           export USE_CCACHE=0
           export _JAVA_OPTIONS="-Xmx4g"
           
-          # The safety net to ignore other missing dependencies
           export ALLOW_MISSING_DEPENDENCIES=true
           
           make bacon -j2
