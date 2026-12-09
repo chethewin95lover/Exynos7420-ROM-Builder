@@ -117,7 +117,6 @@ jobs:
       - name: 🔧 Bulletproof removal of audio.a2dp.default
         run: |
           echo "Searching for audio.a2dp.default in all makefiles..."
-          # Find all .mk files in the device trees that contain audio.a2dp.default
           FILES=$(grep -rl "audio.a2dp.default" device/samsung/ || true)
           if [ -z "$FILES" ]; then
             echo "audio.a2dp.default not found in device trees. Skipping patch."
@@ -128,9 +127,11 @@ jobs:
             done
           fi
 
-      - name: 🪄 DELETE .repo to save space
+      - name: 🪄 Surgically delete .repo caches to save space
         run: |
-          rm -rf .repo
+          echo "Deleting large caches but keeping the repo tool..."
+          rm -rf .repo/projects
+          rm -rf .repo/project-objects
           df -h /
 
       - name: 🧠 Create 16GB Swap File
@@ -148,7 +149,6 @@ jobs:
           
           export USE_CCACHE=0
           export _JAVA_OPTIONS="-Xmx4g"
-          
           export ALLOW_MISSING_DEPENDENCIES=true
           
           make bacon -j2
