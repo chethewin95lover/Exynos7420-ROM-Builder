@@ -18,6 +18,9 @@
   <!-- Samsung SLI Config (contains BoardConfig7420.mk) -->
   <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_config" path="hardware/samsung_slsi-linaro/config" remote="github" revision="lineage-19.1" />
 
-  <!-- Samsung SLSI Sepolicy (THE FIX for sepolicy.mk) -->
+  <!-- Samsung SLSI Sepolicy -->
   <project name="LineageOS/android_device_samsung_slsi_sepolicy" path="device/samsung_slsi/sepolicy" remote="github" revision="lineage-19.1" />
+
+  <!-- Samsung SLSI Graphics (THE FIX for libvirtualdisplaymodule) -->
+  <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_graphics" path="hardware/samsung_slsi-linaro/graphics" remote="github" revision="lineage-20.0" />
 </manifest>
