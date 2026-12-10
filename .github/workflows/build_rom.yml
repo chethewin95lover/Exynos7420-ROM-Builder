@@ -127,16 +127,41 @@ jobs:
             done
           fi
 
-      - name: 🔧 Apply Official libhwc1 Compilation Fix
+      - name: 🔧 Apply Official libhwc1 Compilation Fix (Python)
         run: |
-          echo "Applying official patch 3774f17 to fix format specifiers..."
-          # Move to the graphics HAL directory
-          cd hardware/samsung_slsi-linaro/graphics
-          # Fetch and apply the specific commit that fixes the %d -> %zu warnings
-          git fetch https://github.com/samsungexynos7420/android_hardware_samsung_slsi-linaro_graphics.git 3774f17faed760fd90ba9d7c90d591c938f631a9
-          git cherry-pick 3774f17faed760fd90ba9d7c90d591c938f631a9 || git apply <(git show 3774f17faed760fd90ba9d7c90d591c938f631a9)
-          echo "Official patch applied successfully."
-          cd ../../..
+          python3 -c '
+          import os
+
+          # --- Fix 1: ExynosExternalDisplay.cpp ---
+          filepath1 = "hardware/samsung_slsi-linaro/graphics/base/libhwc1/libvpphdmi/ExynosExternalDisplay.cpp"
+          with open(filepath1, "r") as f:
+              content = f.read()
+          # Apply the exact string replacements from commit 3774f17
+          content = content.replace(
+              "ALOGE(\"determineYuvOverlay layer %d displayFrame width %d is smaller than vpp minWidth %d\"",
+              "ALOGE(\"determineYuvOverlay layer %zu displayFrame width %d is smaller than vpp minWidth %d\""
+          )
+          content = content.replace(
+              "ALOGE(\"determineYuvOverlay layer %d displayFrame height %d is smaller than vpp minHeight %d\"",
+              "ALOGE(\"determineYuvOverlay layer %zu displayFrame height %d is smaller than vpp minHeight %d\""
+          )
+          with open(filepath1, "w") as f:
+              f.write(content)
+          print(f"Patched {filepath1}")
+
+          # --- Fix 2: ExynosVirtualDisplayModule.h ---
+          filepath2 = "hardware/samsung_slsi-linaro/graphics/exynos7420/libvirtualdisplaymodule/ExynosVirtualDisplayModule.h"
+          with open(filepath2, "r") as f:
+              content = f.read()
+          # Remove the #ifdef block that was removed in commit 3774f17
+          content = content.replace(
+              "#ifdef USES_VDS_OTHERFORMAT\n    virtual bool isSupportGLESformat();\n#endif\n",
+              ""
+          )
+          with open(filepath2, "w") as f:
+              f.write(content)
+          print(f"Patched {filepath2}")
+          '
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
@@ -162,7 +187,6 @@ jobs:
           export _JAVA_OPTIONS="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
           
-          # Still export these as a fallback for any other minor warnings
           export CFLAGS="$CFLAGS -Wno-error=format"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format"
           
