@@ -87,7 +87,7 @@ jobs:
           ./apply.sh
           cd ..
 
-      - name: 🔧 Apply Self-Healing Patches (The "If Error" Logic)
+      - name: 🔧 Apply Self-Healing Patches
         run: |
           # --- FIX 1: Obsolete SELinux Variable ---
           echo "Checking SELinux variable..."
@@ -139,29 +139,21 @@ jobs:
             echo "✅ Removed deprecated USES_VDS_OTHERFORMAT block."
           fi
 
-          # --- FIX 6: Missing V4L2 MFC Macros ---
-          echo "Checking for missing V4L2 MFC macros..."
-          TARGET_HEADER="hardware/samsung_slsi-linaro/openmax/videocodec/osal/include/ExynosVideo_OSAL.h"
+          # --- FIX 6: Missing V4L2 MFC Macros (Patches Kernel Header Directly) ---
+          echo "Checking for missing V4L2 MFC macros in kernel headers..."
+          KERNEL_HEADER="hardware/samsung_slsi-linaro/exynos/kernel-3.10-headers/kernel-headers/linux/videodev2.h"
           
-          if [ -f "$TARGET_HEADER" ]; then
-            if ! grep -q "V4L2_CID_MPEG_VIDEO_UNCOMP_FMT" "$TARGET_HEADER"; then
-              echo "Creating V4L2 patch..."
-              echo '#include <linux/videodev2.h>' > /tmp/v4l2_patch.txt
-              echo '#ifndef V4L2_CID_MPEG_VIDEO_UNCOMP_FMT' >> /tmp/v4l2_patch.txt
-              echo '#define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)' >> /tmp/v4l2_patch.txt
-              echo '#endif' >> /tmp/v4l2_patch.txt
-              echo '#ifndef V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE' >> /tmp/v4l2_patch.txt
-              echo '#define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)' >> /tmp/v4l2_patch.txt
-              echo '#endif' >> /tmp/v4l2_patch.txt
-              echo '#ifndef V4L2_CID_MPEG_VIDEO_DROP_CONTROL' >> /tmp/v4l2_patch.txt
-              echo '#define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)' >> /tmp/v4l2_patch.txt
-              echo '#endif' >> /tmp/v4l2_patch.txt
-              
-              cat /tmp/v4l2_patch.txt "$TARGET_HEADER" > /tmp/tmp_header && mv /tmp/tmp_header "$TARGET_HEADER"
-              echo "✅ Injected missing V4L2 MFC macros."
+          if [ -f "$KERNEL_HEADER" ]; then
+            if ! grep -q "V4L2_CID_MPEG_VIDEO_UNCOMP_FMT" "$KERNEL_HEADER"; then
+              echo "Creating V4L2 patch for kernel header..."
+              echo '#define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)' >> "$KERNEL_HEADER"
+              echo '#define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)' >> "$KERNEL_HEADER"
+              echo '#define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)' >> "$KERNEL_HEADER"
+              echo '#define V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE (V4L2_CID_MPEG_MFC_BASE + 232)' >> "$KERNEL_HEADER"
+              echo "✅ Injected missing V4L2 MFC macros into $KERNEL_HEADER."
             fi
           else
-            echo "⚠️ Warning: $TARGET_HEADER not found. Skipping V4L2 patch."
+            echo "⚠️ Warning: $KERNEL_HEADER not found. Skipping V4L2 kernel patch."
           fi
 
       - name: 🪄 Surgically delete .repo caches to save space
