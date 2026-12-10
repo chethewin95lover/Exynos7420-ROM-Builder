@@ -127,11 +127,16 @@ jobs:
             done
           fi
 
-      - name: 🔧 Fix size_t format warnings in libhwc1
+      - name: 🔧 Apply Official libhwc1 Compilation Fix
         run: |
-          echo "Patching size_t format specifiers in libvpphdmi..."
-          find hardware/samsung_slsi-linaro/graphics/exynos7420/libvirtualdisplaymodule -type f -name "*.cpp" -exec sed -i 's/layer %d/layer %zu/g' {} +
-          echo "Patch applied."
+          echo "Applying official patch 3774f17 to fix format specifiers..."
+          # Move to the graphics HAL directory
+          cd hardware/samsung_slsi-linaro/graphics
+          # Fetch and apply the specific commit that fixes the %d -> %zu warnings
+          git fetch https://github.com/samsungexynos7420/android_hardware_samsung_slsi-linaro_graphics.git 3774f17faed760fd90ba9d7c90d591c938f631a9
+          git cherry-pick 3774f17faed760fd90ba9d7c90d591c938f631a9 || git apply <(git show 3774f17faed760fd90ba9d7c90d591c938f631a9)
+          echo "Official patch applied successfully."
+          cd ../../..
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
@@ -157,7 +162,7 @@ jobs:
           export _JAVA_OPTIONS="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
           
-          # Suppress format warnings being treated as errors for BOTH C and C++
+          # Still export these as a fallback for any other minor warnings
           export CFLAGS="$CFLAGS -Wno-error=format"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format"
           
