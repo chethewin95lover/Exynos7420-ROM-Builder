@@ -87,56 +87,82 @@ jobs:
           ./apply.sh
           cd ..
 
-      - name: 🔧 Fix obsolete SELinux variable for Android 13
+      - name: 🔧 Apply Self-Healing Patches (The "If Error" Logic)
         run: |
-          sed -i 's/BOARD_PLAT_PRIVATE_SEPOLICY_DIR/SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS/g' device/samsung/universal7420-common/BoardConfigCommon.mk
+          # --- FIX 1: Obsolete SELinux Variable ---
+          echo "Checking SELinux variable..."
+          if grep -q "BOARD_PLAT_PRIVATE_SEPOLICY_DIR" device/samsung/universal7420-common/BoardConfigCommon.mk; then
+            sed -i 's/BOARD_PLAT_PRIVATE_SEPOLICY_DIR/SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS/g' device/samsung/universal7420-common/BoardConfigCommon.mk
+            echo "✅ Replaced obsolete SELinux variable."
+          fi
 
-      - name: 🔧 Fix libinit libbase include path for Android 13 (Safe)
-        run: |
-          python3 -c '
-          filepath = "device/samsung/zenlte/init/Android.bp"
-          with open(filepath, "r") as f:
-              content = f.read()
-          content = content.replace("system/core/base/include", "system/libbase/include")
-          if "libbase_headers" not in content:
-              content = content.replace("cc_library_static {", "cc_library_static {\n    header_libs: [\"libbase_headers\"],", 1)
-          with open(filepath, "w") as f:
-              f.write(content)
-          '
+          # --- FIX 2: libinit libbase include path ---
+          echo "Checking libinit include path..."
+          if grep -q "system/core/base/include" device/samsung/zenlte/init/Android.bp; then
+            sed -i 's|system/core/base/include|system/libbase/include|g' device/samsung/zenlte/init/Android.bp
+            if ! grep -q "libbase_headers" device/samsung/zenlte/init/Android.bp; then
+              sed -i 's/cc_library_static {/cc_library_static {\n    header_libs: ["libbase_headers"],/g' device/samsung/zenlte/init/Android.bp
+            fi
+            echo "✅ Fixed libinit libbase include path."
+          fi
 
-      - name: 🔧 Fix duplicate HIDL modules
-        run: |
+          # --- FIX 3: Duplicate HIDL Modules ---
+          echo "Checking for duplicate HIDL modules..."
           for mod in android.hidl.base@1.0 android.hidl.manager@1.0; do
             FILES=$(grep -rl "LOCAL_MODULE := $mod" device/samsung/universal7420-common/ || true)
             for file in $FILES; do
-              echo "Renaming duplicate $mod in $file"
-              sed -i "s/LOCAL_MODULE := $mod/LOCAL_MODULE := ${mod}_legacy/g" $file
+              sed -i "s/LOCAL_MODULE := $mod/LOCAL_MODULE := ${mod}_legacy/g" "$file"
+              echo "✅ Renamed duplicate $mod in $file"
             done
           done
 
-      - name: 🔧 Bulletproof removal of audio.a2dp.default
-        run: |
-          echo "Searching for audio.a2dp.default in all makefiles..."
+          # --- FIX 4: audio.a2dp.default ---
+          echo "Checking for audio.a2dp.default..."
           FILES=$(grep -rl "audio.a2dp.default" device/samsung/ || true)
-          if [ -z "$FILES" ]; then
-            echo "audio.a2dp.default not found in device trees. Skipping patch."
-          else
-            for file in $FILES; do
-              echo "Removing audio.a2dp.default from $file"
-              sed -i '/audio.a2dp.default/d' "$file"
-            done
+          for file in $FILES; do
+            sed -i '/audio.a2dp.default/d' "$file"
+            echo "✅ Removed audio.a2dp.default from $file"
+          done
+
+          # --- FIX 5: Official libhwc1 Compilation Fix ---
+          echo "Checking libhwc1 format specifiers..."
+          FILE1="hardware/samsung_slsi-linaro/graphics/base/libhwc1/libvpphdmi/ExynosExternalDisplay.cpp"
+          if grep -q "determineYuvOverlay layer %d displayFrame width" "$FILE1"; then
+            sed -i 's/ALOGE("determineYuvOverlay layer %d displayFrame width %d is smaller than vpp minWidth %d",/ALOGE("determineYuvOverlay layer %zu displayFrame width %d is smaller than vpp minWidth %d",/' "$FILE1"
+            sed -i 's/ALOGE("determineYuvOverlay layer %d displayFrame height %d is smaller than vpp minHeight %d",/ALOGE("determineYuvOverlay layer %zu displayFrame height %d is smaller than vpp minHeight %d",/' "$FILE1"
+            echo "✅ Patched libhwc1 format specifiers."
           fi
 
-      - name: 🔧 Apply Official libhwc1 Compilation Fix
-        run: |
-          echo "Applying official patch to fix format specifiers..."
-          FILE1="hardware/samsung_slsi-linaro/graphics/base/libhwc1/libvpphdmi/ExynosExternalDisplay.cpp"
-          sed -i 's/ALOGE("determineYuvOverlay layer %d displayFrame width %d is smaller than vpp minWidth %d",/ALOGE("determineYuvOverlay layer %zu displayFrame width %d is smaller than vpp minWidth %d",/' "$FILE1"
-          sed -i 's/ALOGE("determineYuvOverlay layer %d displayFrame height %d is smaller than vpp minHeight %d",/ALOGE("determineYuvOverlay layer %zu displayFrame height %d is smaller than vpp minHeight %d",/' "$FILE1"
-          
           FILE2="hardware/samsung_slsi-linaro/graphics/exynos7420/libvirtualdisplaymodule/ExynosVirtualDisplayModule.h"
-          sed -i '/#ifdef USES_VDS_OTHERFORMAT/,/#endif/d' "$FILE2"
-          echo "Patch applied successfully."
+          if grep -q "USES_VDS_OTHERFORMAT" "$FILE2"; then
+            sed -i '/#ifdef USES_VDS_OTHERFORMAT/,/#endif/d' "$FILE2"
+            echo "✅ Removed deprecated USES_VDS_OTHERFORMAT block."
+          fi
+
+          # --- FIX 6: Missing V4L2 MFC Macros ---
+          echo "Checking for missing V4L2 MFC macros..."
+          TARGET_HEADER="hardware/samsung_slsi-linaro/openmax/videocodec/osal/include/ExynosVideo_OSAL.h"
+          
+          if [ -f "$TARGET_HEADER" ]; then
+            if ! grep -q "V4L2_CID_MPEG_VIDEO_UNCOMP_FMT" "$TARGET_HEADER"; then
+              echo "Creating V4L2 patch..."
+              echo '#include <linux/videodev2.h>' > /tmp/v4l2_patch.txt
+              echo '#ifndef V4L2_CID_MPEG_VIDEO_UNCOMP_FMT' >> /tmp/v4l2_patch.txt
+              echo '#define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)' >> /tmp/v4l2_patch.txt
+              echo '#endif' >> /tmp/v4l2_patch.txt
+              echo '#ifndef V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE' >> /tmp/v4l2_patch.txt
+              echo '#define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)' >> /tmp/v4l2_patch.txt
+              echo '#endif' >> /tmp/v4l2_patch.txt
+              echo '#ifndef V4L2_CID_MPEG_VIDEO_DROP_CONTROL' >> /tmp/v4l2_patch.txt
+              echo '#define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)' >> /tmp/v4l2_patch.txt
+              echo '#endif' >> /tmp/v4l2_patch.txt
+              
+              cat /tmp/v4l2_patch.txt "$TARGET_HEADER" > /tmp/tmp_header && mv /tmp/tmp_header "$TARGET_HEADER"
+              echo "✅ Injected missing V4L2 MFC macros."
+            fi
+          else
+            echo "⚠️ Warning: $TARGET_HEADER not found. Skipping V4L2 patch."
+          fi
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
@@ -162,15 +188,8 @@ jobs:
           export _JAVA_OPTIONS="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
           
-          # Suppress format warnings
           export CFLAGS="$CFLAGS -Wno-error=format"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format"
-          
-          # FIX: Inject missing V4L2 MFC macros directly into the compiler flags
-          export CFLAGS="$CFLAGS -DV4L2_CID_MPEG_VIDEO_UNCOMP_FMT=(V4L2_CID_MPEG_MFC_BASE+184)"
-          export CFLAGS="$CFLAGS -DV4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE=(V4L2_CID_MPEG_MFC_BASE+109)"
-          export CFLAGS="$CFLAGS -DV4L2_CID_MPEG_VIDEO_DROP_CONTROL=(V4L2_CID_MPEG_MFC_BASE+41)"
-          export CFLAGS="$CFLAGS -DV4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE=(V4L2_CID_MPEG_MFC_BASE+232)"
           
           make bacon -j2
 
