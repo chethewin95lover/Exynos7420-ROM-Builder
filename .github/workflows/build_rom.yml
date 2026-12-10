@@ -129,18 +129,48 @@ jobs:
 
       - name: 🔧 Apply Official libhwc1 Compilation Fix
         run: |
-          echo "Applying official patch (commit 3774f17) to fix format specifiers..."
-          
-          # 1. Patch ExynosExternalDisplay.cpp
+          echo "Applying official patch to fix format specifiers..."
           FILE1="hardware/samsung_slsi-linaro/graphics/base/libhwc1/libvpphdmi/ExynosExternalDisplay.cpp"
           sed -i 's/ALOGE("determineYuvOverlay layer %d displayFrame width %d is smaller than vpp minWidth %d",/ALOGE("determineYuvOverlay layer %zu displayFrame width %d is smaller than vpp minWidth %d",/' "$FILE1"
           sed -i 's/ALOGE("determineYuvOverlay layer %d displayFrame height %d is smaller than vpp minHeight %d",/ALOGE("determineYuvOverlay layer %zu displayFrame height %d is smaller than vpp minHeight %d",/' "$FILE1"
           
-          # 2. Patch ExynosVirtualDisplayModule.h (remove #ifdef block)
           FILE2="hardware/samsung_slsi-linaro/graphics/exynos7420/libvirtualdisplaymodule/ExynosVirtualDisplayModule.h"
           sed -i '/#ifdef USES_VDS_OTHERFORMAT/,/#endif/d' "$FILE2"
-          
           echo "Patch applied successfully."
+
+      - name: 🔧 Inject Missing V4L2 MFC Macros
+        run: |
+          echo "Injecting missing V4L2 MFC control macros..."
+          TARGET_HEADER="hardware/samsung_slsi-linaro/openmax/videocodec/osal/include/ExynosVideo_OSAL.h"
+          python3 -c "
+          header_path = '$TARGET_HEADER'
+          with open(header_path, 'r') as f:
+              content = f.read()
+          
+          definitions = '''
+          #ifndef V4L2_CID_MPEG_VIDEO_UNCOMP_FMT
+          #define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)
+          #endif
+          #ifndef V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE
+          #define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)
+          #endif
+          #ifndef V4L2_CID_MPEG_VIDEO_DROP_CONTROL
+          #define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)
+          #endif
+          #ifndef V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE
+          #define V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE (V4L2_CID_MPEG_MFC_BASE + 232)
+          #endif
+          '''
+          
+          if 'V4L2_CID_MPEG_VIDEO_UNCOMP_FMT' not in content:
+              content = definitions + '\n' + content
+              with open(header_path, 'w') as f:
+                  f.write(content)
+              print('Injected missing macros into', header_path)
+          else:
+              print('Macros already present, skipping.')
+          "
+          echo "Patch applied."
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
