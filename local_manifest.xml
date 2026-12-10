@@ -26,4 +26,7 @@
 
   <!-- Samsung Exynos 7420 specific hardware (THE FIX for libvirtualdisplaymodule) -->
   <project name="fakemanoan/android_hardware_samsung_slsi_exynos7420" path="hardware/samsung_slsi/exynos7420" remote="github" revision="lineage-19.1" />
+
+  <!-- Samsung SLSI OpenMAX (THE FIX for ExynosVideo_OSAL.h) -->
+  <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_openmax" path="hardware/samsung_slsi-linaro/openmax" remote="github" revision="lineage-19.1" />
 </manifest>
