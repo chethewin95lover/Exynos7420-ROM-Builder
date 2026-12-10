@@ -25,7 +25,43 @@ jobs:
           sudo rm -rf /opt/ghc
           sudo rm -rf /opt/hostedtoolcache
           sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/local/share/chromiumname: Build Evolution X 13
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target'
+        required: true
+        default: 'lineage_zenlte'
+      variant:
+        description: 'Build variant (user, userdebug, eng)'
+        default: 'userdebug'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Absolute Maximum Disk Cleanup
+        run: |
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache
+          sudo rm -rf /usr/local/share/boost
           sudo rm -rf /usr/local/share/chromium
+          sudo docker system prune -af
+          sudo apt-get clean
+          sudo swapoff -a || true
+          sudo rm -f /swapfile || true
+          df -h /
+
+      - name: Install Dependencies
+        run: |
+
           sudo docker system prune -af
           sudo apt-get clean
           sudo swapoff -a || true
@@ -127,41 +163,36 @@ jobs:
             done
           fi
 
-      - name: 🔧 Apply Official libhwc1 Compilation Fix (Python)
+      - name: 🔧 Patch missing V4L2 MFC control definitions
         run: |
-          python3 -c '
-          import os
-
-          # --- Fix 1: ExynosExternalDisplay.cpp ---
-          filepath1 = "hardware/samsung_slsi-linaro/graphics/base/libhwc1/libvpphdmi/ExynosExternalDisplay.cpp"
-          with open(filepath1, "r") as f:
+          echo "Injecting missing V4L2 MFC control macros..."
+          TARGET_HEADER="hardware/samsung_slsi-linaro/openmax/videocodec/osal/include/ExynosVideo_OSAL.h"
+          python3 -c "
+          header_path = '$TARGET_HEADER'
+          with open(header_path, 'r') as f:
               content = f.read()
-          # Apply the exact string replacements from commit 3774f17
-          content = content.replace(
-              "ALOGE(\"determineYuvOverlay layer %d displayFrame width %d is smaller than vpp minWidth %d\"",
-              "ALOGE(\"determineYuvOverlay layer %zu displayFrame width %d is smaller than vpp minWidth %d\""
-          )
-          content = content.replace(
-              "ALOGE(\"determineYuvOverlay layer %d displayFrame height %d is smaller than vpp minHeight %d\"",
-              "ALOGE(\"determineYuvOverlay layer %zu displayFrame height %d is smaller than vpp minHeight %d\""
-          )
-          with open(filepath1, "w") as f:
-              f.write(content)
-          print(f"Patched {filepath1}")
-
-          # --- Fix 2: ExynosVirtualDisplayModule.h ---
-          filepath2 = "hardware/samsung_slsi-linaro/graphics/exynos7420/libvirtualdisplaymodule/ExynosVirtualDisplayModule.h"
-          with open(filepath2, "r") as f:
-              content = f.read()
-          # Remove the #ifdef block that was removed in commit 3774f17
-          content = content.replace(
-              "#ifdef USES_VDS_OTHERFORMAT\n    virtual bool isSupportGLESformat();\n#endif\n",
-              ""
-          )
-          with open(filepath2, "w") as f:
-              f.write(content)
-          print(f"Patched {filepath2}")
-          '
+          
+          definitions = '''
+          #ifndef V4L2_CID_MPEG_VIDEO_UNCOMP_FMT
+          #define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)
+          #endif
+          #ifndef V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE
+          #define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)
+          #endif
+          #ifndef V4L2_CID_MPEG_VIDEO_DROP_CONTROL
+          #define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)
+          #endif
+          '''
+          
+          if 'V4L2_CID_MPEG_VIDEO_UNCOMP_FMT' not in content:
+              content = definitions + '\n' + content
+              with open(header_path, 'w') as f:
+                  f.write(content)
+              print('Injected missing macros into', header_path)
+          else:
+              print('Macros already present, skipping.')
+          "
+          echo "Patch applied."
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
