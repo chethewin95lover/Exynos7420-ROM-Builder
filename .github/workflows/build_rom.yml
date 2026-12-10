@@ -138,39 +138,38 @@ jobs:
           sed -i '/#ifdef USES_VDS_OTHERFORMAT/,/#endif/d' "$FILE2"
           echo "Patch applied successfully."
 
-      - name: 🔧 Inject Missing V4L2 MFC Macros
+      - name: 🔧 Bulletproof Inject Missing V4L2 MFC Macros
         run: |
           echo "Injecting missing V4L2 MFC control macros..."
           TARGET_HEADER="hardware/samsung_slsi-linaro/openmax/videocodec/osal/include/ExynosVideo_OSAL.h"
-          python3 -c "
-          header_path = '$TARGET_HEADER'
-          with open(header_path, 'r') as f:
-              content = f.read()
           
-          definitions = '''
-          #ifndef V4L2_CID_MPEG_VIDEO_UNCOMP_FMT
-          #define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)
-          #endif
-          #ifndef V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE
-          #define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)
-          #endif
-          #ifndef V4L2_CID_MPEG_VIDEO_DROP_CONTROL
-          #define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)
-          #endif
-          #ifndef V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE
-          #define V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE (V4L2_CID_MPEG_MFC_BASE + 232)
-          #endif
-          '''
+          if [ ! -f "$TARGET_HEADER" ]; then
+            echo "Error: $TARGET_HEADER not found!"
+            exit 1
+          fi
           
-          if 'V4L2_CID_MPEG_VIDEO_UNCOMP_FMT' not in content:
-              content = definitions + '\n' + content
-              with open(header_path, 'w') as f:
-                  f.write(content)
-              print('Injected missing macros into', header_path)
-          else:
-              print('Macros already present, skipping.')
-          "
-          echo "Patch applied."
+          if grep -q "V4L2_CID_MPEG_VIDEO_UNCOMP_FMT" "$TARGET_HEADER"; then
+              echo "Macros already present, skipping."
+          else
+              echo "Creating patch file..."
+              echo '#include <linux/videodev2.h>' > /tmp/v4l2_patch.txt
+              echo '#ifndef V4L2_CID_MPEG_VIDEO_UNCOMP_FMT' >> /tmp/v4l2_patch.txt
+              echo '#define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)' >> /tmp/v4l2_patch.txt
+              echo '#endif' >> /tmp/v4l2_patch.txt
+              echo '#ifndef V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE' >> /tmp/v4l2_patch.txt
+              echo '#define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)' >> /tmp/v4l2_patch.txt
+              echo '#endif' >> /tmp/v4l2_patch.txt
+              echo '#ifndef V4L2_CID_MPEG_VIDEO_DROP_CONTROL' >> /tmp/v4l2_patch.txt
+              echo '#define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)' >> /tmp/v4l2_patch.txt
+              echo '#endif' >> /tmp/v4l2_patch.txt
+              echo '#ifndef V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE' >> /tmp/v4l2_patch.txt
+              echo '#define V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE (V4L2_CID_MPEG_MFC_BASE + 232)' >> /tmp/v4l2_patch.txt
+              echo '#endif' >> /tmp/v4l2_patch.txt
+              
+              echo "Prepending patch to $TARGET_HEADER..."
+              cat /tmp/v4l2_patch.txt "$TARGET_HEADER" > /tmp/tmp_header && mv /tmp/tmp_header "$TARGET_HEADER"
+              echo "Injection successful."
+          fi
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
