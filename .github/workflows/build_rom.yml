@@ -169,19 +169,36 @@ jobs:
             echo "✅ Patched $file"
           done
 
-          # --- FIX 9: Ensure Light HAL AIDL Dependency ---
+          # --- FIX 9: Ensure Light HAL AIDL Dependencies (Python-based) ---
           echo "Checking Light HAL AIDL dependency..."
-          LIGHT_BP="hardware/samsung/aidl/light/Android.bp"
-          if [ -f "$LIGHT_BP" ]; then
-            if ! grep -q "android.hardware.light-V1-ndk" "$LIGHT_BP"; then
-              echo "Adding android.hardware.light-V1-ndk to shared_libs in $LIGHT_BP..."
-              # Insert after the shared_libs: [ line
-              sed -i '/shared_libs: \[/a \        "android.hardware.light-V1-ndk",' "$LIGHT_BP"
-              echo "✅ Added Light HAL AIDL dependency."
-            fi
-          else
-            echo "⚠️ Warning: $LIGHT_BP not found. Skipping Light HAL patch."
-          fi
+          python3 -c '
+          import re, sys
+          light_bp_path = "hardware/samsung/aidl/light/Android.bp"
+          try:
+              with open(light_bp_path, "r") as f:
+                  content = f.read()
+              
+              pattern = r"(cc_binary\s*\{[^}]*name:\s*\"android\.hardware\.light-service\.samsung\"[^}]*\})"
+              match = re.search(pattern, content, re.DOTALL)
+              
+              if match:
+                  block = match.group(1)
+                  deps = "\n        \"android.hardware.light-V1-ndk\",\n        \"android.hardware.light-V2-ndk\",\n        \"libbinder_ndk\","
+                  
+                  if "shared_libs:" in block:
+                      new_block = re.sub(r"(shared_libs:\s*\[)", r"\1" + deps, block, count=1)
+                  else:
+                      new_block = block.replace("}", "    shared_libs: [" + deps + "\n    ],\n}")
+                  
+                  content = content.replace(block, new_block)
+                  with open(light_bp_path, "w") as f:
+                      f.write(content)
+                  print("✅ Patched Light HAL Android.bp with AIDL dependencies.")
+              else:
+                  print("⚠️ Could not find android.hardware.light-service.samsung module.")
+          except Exception as e:
+              print(f"Error patching Light HAL: {e}")
+          '
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
