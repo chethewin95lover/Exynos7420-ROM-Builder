@@ -53,12 +53,12 @@ jobs:
         run: |
           git config --global user.name "GitHub Actions"
           git config --global user.email "actions@github.com"
-          
+
           repo init -u https://github.com/Evolution-X/manifest.git -b tiramisu --git-lfs --depth=1 --partial-clone --clone-filter=blob:none
-          
+
           mkdir -p .repo/local_manifests
           cp local_manifest.xml .repo/local_manifests/local_manifest.xml
-          
+
           MAX_RETRIES=3
           for i in $(seq 1 $MAX_RETRIES); do
             echo "=== Sync attempt $i of $MAX_RETRIES ==="
@@ -70,7 +70,7 @@ jobs:
               rm -rf .repo/project-objects/platform/prebuilts/remoteexecution-client.git
               rm -rf .repo/projects/platform/prebuilts/remoteexecution-client.git
               rm -rf prebuilts/remoteexecution-client/.git
-              
+
               if [ $i -eq $MAX_RETRIES ]; then
                 echo "=== All $MAX_RETRIES sync attempts failed. Exiting. ==="
                 exit 1
@@ -142,7 +142,7 @@ jobs:
           # --- FIX 6: V4L2 MFC Macros ---
           echo "Checking for missing V4L2 MFC macros in kernel headers..."
           KERNEL_HEADER="hardware/samsung_slsi-linaro/exynos/kernel-3.10-headers/kernel-headers/linux/videodev2.h"
-          
+
           if [ -f "$KERNEL_HEADER" ]; then
             if ! grep -q "V4L2_CID_MPEG_VIDEO_UNCOMP_FMT" "$KERNEL_HEADER"; then
               echo '#define V4L2_CID_MPEG_VIDEO_UNCOMP_FMT (V4L2_CID_MPEG_MFC_BASE + 184)' >> "$KERNEL_HEADER"
@@ -169,36 +169,111 @@ jobs:
             echo "✅ Patched $file"
           done
 
-          # --- FIX 9: Ensure Light HAL AIDL Dependencies (Python-based) ---
+          # --- FIX 9: Ensure Light HAL AIDL Dependencies (brace-aware parser) ---
           echo "Checking Light HAL AIDL dependency..."
-          python3 -c '
-          import re, sys
+          python3 - <<'PYEOF'
+          import sys
+
           light_bp_path = "hardware/samsung/aidl/light/Android.bp"
+          target_name = "android.hardware.light-service.samsung"
+          needed_deps = [
+              "android.hardware.light-V1-ndk",
+              "android.hardware.light-V2-ndk",
+              "libbinder_ndk",
+          ]
+
           try:
               with open(light_bp_path, "r") as f:
                   content = f.read()
-              
-              pattern = r"(cc_binary\s*\{[^}]*name:\s*\"android\.hardware\.light-service\.samsung\"[^}]*\})"
-              match = re.search(pattern, content, re.DOTALL)
-              
-              if match:
-                  block = match.group(1)
-                  deps = "\n        \"android.hardware.light-V1-ndk\",\n        \"android.hardware.light-V2-ndk\",\n        \"libbinder_ndk\","
-                  
+          except FileNotFoundError:
+              print(f"⚠️ {light_bp_path} not found, skipping Light HAL fix.")
+              sys.exit(0)
+
+          def find_module_span(text, module_name):
+              """
+              Brace-aware scan: find every top-level `cc_binary {` / `cc_library* {`
+              block, and return the (start, end) span of the one whose body
+              contains `name: "<module_name>"`. This correctly handles nested
+              braces (target{}, arch{}, cflags blocks, etc.) that a naive
+              regex with [^}]* cannot cross.
+              """
+              search_pos = 0
+              while True:
+                  brace_idx = text.find("{", search_pos)
+                  if brace_idx == -1:
+                      return None
+                  # Walk backwards from the brace to find the module keyword
+                  # (cc_binary, cc_library_shared, cc_library_static, etc.)
+                  head_start = text.rfind("\n", 0, brace_idx)
+                  head = text[head_start:brace_idx]
+                  if "{" in head or "}" in head:
+                      # not a simple "<keyword> {" header line, skip
+                      search_pos = brace_idx + 1
+                      continue
+
+                  # Count braces to find the matching close for this block
+                  depth = 1
+                  i = brace_idx + 1
+                  while depth > 0 and i < len(text):
+                      if text[i] == "{":
+                          depth += 1
+                      elif text[i] == "}":
+                          depth -= 1
+                      i += 1
+                  if depth != 0:
+                      return None  # unbalanced file, bail out
+                  block_end = i  # index just past the matching '}'
+                  block = text[brace_idx:block_end]
+
+                  if f'name: "{module_name}"' in block or f"name: '{module_name}'" in block:
+                      return (brace_idx, block_end)
+
+                  search_pos = block_end
+
+          span = find_module_span(content, target_name)
+
+          if span is None:
+              print(f"⚠️ Could not locate module '{target_name}' in {light_bp_path} "
+                    f"(file may have been restructured upstream).")
+          else:
+              start, end = span
+              block = content[start:end]
+
+              # Only add deps that aren't already present, to avoid duplicates
+              # across repeated workflow runs / cached checkouts.
+              missing_deps = [d for d in needed_deps if d not in block]
+
+              if not missing_deps:
+                  print("✅ Light HAL AIDL dependencies already present, nothing to do.")
+              else:
+                  dep_lines = "".join(f'\n        "{d}",' for d in missing_deps)
+
                   if "shared_libs:" in block:
-                      new_block = re.sub(r"(shared_libs:\s*\[)", r"\1" + deps, block, count=1)
+                      # Insert right after the first "shared_libs: [" in this block
+                      marker = "shared_libs:"
+                      marker_idx = block.index(marker)
+                      bracket_idx = block.index("[", marker_idx)
+                      new_block = block[: bracket_idx + 1] + dep_lines + block[bracket_idx + 1 :]
                   else:
-                      new_block = block.replace("}", "    shared_libs: [" + deps + "\n    ],\n}")
-                  
-                  content = content.replace(block, new_block)
+                      # No shared_libs array yet: insert one just before the
+                      # block's own final closing brace (which is the last
+                      # character of `block`, guaranteed by find_module_span).
+                      insert_at = len(block) - 1  # position of the final "}"
+                      new_block = (
+                          block[:insert_at]
+                          + f"    shared_libs: [{dep_lines}\n    ],\n"
+                          + block[insert_at:]
+                      )
+
+                  content = content[:start] + new_block + content[end:]
                   with open(light_bp_path, "w") as f:
                       f.write(content)
-                  print("✅ Patched Light HAL Android.bp with AIDL dependencies.")
-              else:
-                  print("⚠️ Could not find android.hardware.light-service.samsung module.")
-          except Exception as e:
-              print(f"Error patching Light HAL: {e}")
-          '
+
+                  print(f"✅ Patched '{target_name}' with: {', '.join(missing_deps)}")
+                  print("----- Resulting module block -----")
+                  print(new_block)
+                  print("-----------------------------------")
+          PYEOF
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
@@ -219,14 +294,14 @@ jobs:
         run: |
           source build/envsetup.sh
           lunch ${{ github.event.inputs.target }}-${{ github.event.inputs.variant }}
-          
+
           export USE_CCACHE=0
           export _JAVA_OPTIONS="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
-          
+
           export CFLAGS="$CFLAGS -Wno-error=format"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format"
-          
+
           make bacon -j2
 
       - name: Upload ROM Artifact
