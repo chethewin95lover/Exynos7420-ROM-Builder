@@ -116,7 +116,7 @@ jobs:
             done
           done
 
-          # --- FIX 4: audio.a2dp.default (Now part of Bluetooth mainline module) ---
+          # --- FIX 4: audio.a2dp.default ---
           echo "Checking for audio.a2dp.default..."
           FILES=$(grep -rl "audio.a2dp.default" device/samsung/ || true)
           for file in $FILES; do
@@ -124,7 +124,7 @@ jobs:
             echo "✅ Removed audio.a2dp.default from $file"
           done
 
-          # --- FIX 5: Official libhwc1 Compilation Fix (Format Specifiers) ---
+          # --- FIX 5: Official libhwc1 Compilation Fix ---
           echo "Checking libhwc1 format specifiers..."
           FILE1="hardware/samsung_slsi-linaro/graphics/base/libhwc1/libvpphdmi/ExynosExternalDisplay.cpp"
           if grep -q "determineYuvOverlay layer %d displayFrame width" "$FILE1"; then
@@ -139,7 +139,7 @@ jobs:
             echo "✅ Removed deprecated USES_VDS_OTHERFORMAT block."
           fi
 
-          # --- FIX 6: V4L2 MFC Macros (Kernel Headers) ---
+          # --- FIX 6: V4L2 MFC Macros ---
           echo "Checking for missing V4L2 MFC macros in kernel headers..."
           KERNEL_HEADER="hardware/samsung_slsi-linaro/exynos/kernel-3.10-headers/kernel-headers/linux/videodev2.h"
           
@@ -151,15 +151,12 @@ jobs:
               echo '#define V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE (V4L2_CID_MPEG_MFC_BASE + 232)' >> "$KERNEL_HEADER"
               echo "✅ Injected missing V4L2 MFC macros into $KERNEL_HEADER."
             fi
-          else
-            echo "⚠️ Warning: $KERNEL_HEADER not found. Skipping V4L2 kernel patch."
           fi
 
           # --- FIX 7: Drop Samsung Power HAL & Replace with Stock Power HAL ---
           echo "Checking Power HAL configurations..."
           FILES=$(grep -rl "android.hardware.power-service.samsung-libperfmgr" device/samsung/ || true)
           for file in $FILES; do
-            echo "Replacing Samsung Power HAL in $file..."
             sed -i 's/android.hardware.power-service.samsung-libperfmgr/android.hardware.power@1.0-impl android.hardware.power@1.0-service/g' "$file"
             echo "✅ Switched to Stock Power HAL in $file"
           done
@@ -168,10 +165,23 @@ jobs:
           echo "Searching for deprecated '_ndk_platform' dependencies..."
           FILES=$(grep -rl "_ndk_platform" hardware/samsung/ device/samsung/ || true)
           for file in $FILES; do
-            echo "Removing _ndk_platform suffix in $file..."
             sed -i 's/_ndk_platform/_ndk/g' "$file"
             echo "✅ Patched $file"
           done
+
+          # --- FIX 9: Ensure Light HAL AIDL Dependency ---
+          echo "Checking Light HAL AIDL dependency..."
+          LIGHT_BP="hardware/samsung/aidl/light/Android.bp"
+          if [ -f "$LIGHT_BP" ]; then
+            if ! grep -q "android.hardware.light-V1-ndk" "$LIGHT_BP"; then
+              echo "Adding android.hardware.light-V1-ndk to shared_libs in $LIGHT_BP..."
+              # Insert after the shared_libs: [ line
+              sed -i '/shared_libs: \[/a \        "android.hardware.light-V1-ndk",' "$LIGHT_BP"
+              echo "✅ Added Light HAL AIDL dependency."
+            fi
+          else
+            echo "⚠️ Warning: $LIGHT_BP not found. Skipping Light HAL patch."
+          fi
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
