@@ -87,7 +87,7 @@ jobs:
           ./apply.sh
           cd ..
 
-      - name: 🔧 Self-Healing Patches (Comprehensive)
+      - name: 🔧 Ultimate Self-Healing Patches
         run: |
           # --- FIX 1: Obsolete SELinux Variable ---
           echo "Checking SELinux variable..."
@@ -116,7 +116,7 @@ jobs:
             done
           done
 
-          # --- FIX 4: audio.a2dp.default ---
+          # --- FIX 4: audio.a2dp.default (Now part of Bluetooth mainline module) ---
           echo "Checking for audio.a2dp.default..."
           FILES=$(grep -rl "audio.a2dp.default" device/samsung/ || true)
           for file in $FILES; do
@@ -124,7 +124,7 @@ jobs:
             echo "✅ Removed audio.a2dp.default from $file"
           done
 
-          # --- FIX 5: Official libhwc1 Compilation Fix ---
+          # --- FIX 5: Official libhwc1 Compilation Fix (Format Specifiers) ---
           echo "Checking libhwc1 format specifiers..."
           FILE1="hardware/samsung_slsi-linaro/graphics/base/libhwc1/libvpphdmi/ExynosExternalDisplay.cpp"
           if grep -q "determineYuvOverlay layer %d displayFrame width" "$FILE1"; then
@@ -139,7 +139,7 @@ jobs:
             echo "✅ Removed deprecated USES_VDS_OTHERFORMAT block."
           fi
 
-          # --- FIX 6: V4L2 MFC Macros ---
+          # --- FIX 6: V4L2 MFC Macros (Kernel Headers) ---
           echo "Checking for missing V4L2 MFC macros in kernel headers..."
           KERNEL_HEADER="hardware/samsung_slsi-linaro/exynos/kernel-3.10-headers/kernel-headers/linux/videodev2.h"
           
@@ -149,13 +149,14 @@ jobs:
               echo '#define V4L2_CID_MPEG_MFC_HDR_USER_SHARED_HANDLE (V4L2_CID_MPEG_MFC_BASE + 109)' >> "$KERNEL_HEADER"
               echo '#define V4L2_CID_MPEG_VIDEO_DROP_CONTROL (V4L2_CID_MPEG_MFC_BASE + 41)' >> "$KERNEL_HEADER"
               echo '#define V4L2_CID_MPEG_VIDEO_STATIC_INFO_ENABLE (V4L2_CID_MPEG_MFC_BASE + 232)' >> "$KERNEL_HEADER"
-              echo "✅ Injected missing V4L2 MFC macros."
+              echo "✅ Injected missing V4L2 MFC macros into $KERNEL_HEADER."
             fi
+          else
+            echo "⚠️ Warning: $KERNEL_HEADER not found. Skipping V4L2 kernel patch."
           fi
 
-          # --- FIX 7: Deprecate Samsung Power HAL & Replace with Stock Power HAL ---
+          # --- FIX 7: Drop Samsung Power HAL & Replace with Stock Power HAL ---
           echo "Checking Power HAL configurations..."
-          # Find all makefiles that contain the old Samsung Power HAL
           FILES=$(grep -rl "android.hardware.power-service.samsung-libperfmgr" device/samsung/ || true)
           for file in $FILES; do
             echo "Replacing Samsung Power HAL in $file..."
@@ -163,10 +164,9 @@ jobs:
             echo "✅ Switched to Stock Power HAL in $file"
           done
 
-          # --- FIX 8: Global "ndk_platform" Deprecation (Brute-force) ---
+          # --- FIX 8: Global "ndk_platform" Deprecation ---
           echo "Searching for deprecated '_ndk_platform' dependencies..."
-          # This covers pixel-power-ext, android.hardware.power, android.hardware.light, etc.
-          FILES=$(grep -rl "_ndk_platform" hardware/samsung/ || true)
+          FILES=$(grep -rl "_ndk_platform" hardware/samsung/ device/samsung/ || true)
           for file in $FILES; do
             echo "Removing _ndk_platform suffix in $file..."
             sed -i 's/_ndk_platform/_ndk/g' "$file"
