@@ -87,7 +87,7 @@ jobs:
           ./apply.sh
           cd ..
 
-      - name: 🔧 Apply Self-Healing Patches
+      - name: 🔧 Self-Healing Patches (Covers all known issues)
         run: |
           # --- FIX 1: Obsolete SELinux Variable ---
           echo "Checking SELinux variable..."
@@ -139,7 +139,7 @@ jobs:
             echo "✅ Removed deprecated USES_VDS_OTHERFORMAT block."
           fi
 
-          # --- FIX 6: Missing V4L2 MFC Macros (Patches Kernel Header Directly) ---
+          # --- FIX 6: V4L2 MFC Macros (Patches Kernel Header Directly) ---
           echo "Checking for missing V4L2 MFC macros in kernel headers..."
           KERNEL_HEADER="hardware/samsung_slsi-linaro/exynos/kernel-3.10-headers/kernel-headers/linux/videodev2.h"
           
