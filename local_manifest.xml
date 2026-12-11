@@ -30,6 +30,6 @@
   <!-- Samsung SLSI OpenMAX -->
   <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_openmax" path="hardware/samsung_slsi-linaro/openmax" remote="github" revision="lineage-19.1" />
 
-  <!-- Samsung SLSI Exynos Core (THE FIX for missing videodev2.h kernel headers) -->
+  <!-- Samsung SLSI Exynos Core (Contains videodev2.h kernel headers) -->
   <project name="samsungexynos7420/android_hardware_samsung_slsi-linaro_exynos" path="hardware/samsung_slsi-linaro/exynos" remote="github" revision="lineage-19.1" />
 </manifest>
