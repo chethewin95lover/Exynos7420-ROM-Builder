@@ -174,13 +174,27 @@ jobs:
           python3 - <<'PYEOF'
           import sys
 
+          import re
+
           light_bp_path = "hardware/samsung/aidl/light/Android.bp"
           target_name = "android.hardware.light-service.samsung"
+          # Only ONE version of a given aidl_interface may ever be depended
+          # on by a single module - Soong hard-errors on "multiple versions
+          # of the same aidl_interface" otherwise. V2 is what the tiramisu
+          # (Android 13) base tree actually generates headers for, so that
+          # is the single canonical dependency we want here.
+          canonical_version_dep = "android.hardware.light-V2-ndk"
           needed_deps = [
-              "android.hardware.light-V1-ndk",
-              "android.hardware.light-V2-ndk",
+              canonical_version_dep,
               "libbinder_ndk",
           ]
+          # Matches any existing versioned light dependency, old or new
+          # naming scheme, so we can strip stale/conflicting entries before
+          # re-adding the single canonical one: "android.hardware.light-V1-ndk",
+          # "android.hardware.light-V2-ndk_platform", etc.
+          stale_dep_re = re.compile(
+              r'[ \t]*"android\.hardware\.light-V\d+-ndk(?:_platform)?",?\n?'
+          )
 
           try:
               with open(light_bp_path, "r") as f:
@@ -238,26 +252,32 @@ jobs:
           else:
               start, end = span
               block = content[start:end]
+              original_block = block
 
-              # Only add deps that aren't already present, to avoid duplicates
-              # across repeated workflow runs / cached checkouts.
+              # Step 1: strip out ANY existing versioned light-ndk deps first,
+              # old naming or new, so we never end up depending on more than
+              # one version of the same aidl_interface at once.
+              block = stale_dep_re.sub("", block)
+
+              # Step 2: add back deps that aren't already present (after the
+              # scrub above, none of the versioned ones will be - this also
+              # keeps the step idempotent across re-runs / cached checkouts).
               missing_deps = [d for d in needed_deps if d not in block]
 
-              if not missing_deps:
-                  print("✅ Light HAL AIDL dependencies already present, nothing to do.")
+              if not missing_deps and block == original_block:
+                  print("✅ Light HAL AIDL dependency already correct, nothing to do.")
               else:
                   dep_lines = "".join(f'\n        "{d}",' for d in missing_deps)
 
                   if "shared_libs:" in block:
-                      # Insert right after the first "shared_libs: [" in this block
                       marker = "shared_libs:"
                       marker_idx = block.index(marker)
                       bracket_idx = block.index("[", marker_idx)
                       new_block = block[: bracket_idx + 1] + dep_lines + block[bracket_idx + 1 :]
                   else:
-                      # No shared_libs array yet: insert one just before the
-                      # block's own final closing brace (which is the last
-                      # character of `block`, guaranteed by find_module_span).
+                      # No shared_libs array left (e.g. it only ever held the
+                      # stale light deps we just stripped): insert one just
+                      # before the block's own final closing brace.
                       insert_at = len(block) - 1  # position of the final "}"
                       new_block = (
                           block[:insert_at]
@@ -269,7 +289,8 @@ jobs:
                   with open(light_bp_path, "w") as f:
                       f.write(content)
 
-                  print(f"✅ Patched '{target_name}' with: {', '.join(missing_deps)}")
+                  print(f"✅ Patched '{target_name}': scrubbed stale version(s), "
+                        f"ensured {', '.join(needed_deps)}")
                   print("----- Resulting module block -----")
                   print(new_block)
                   print("-----------------------------------")
