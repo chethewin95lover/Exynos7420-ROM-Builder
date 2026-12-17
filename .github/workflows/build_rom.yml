@@ -37,20 +37,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-17-jdk
           sudo apt-get clean
-          sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
-      - name: 🔧 Install missing libncurses5 & libtinfo5 (working mirrors)
+      - name: 🔧 Install missing libncurses5 & libtinfo5
         run: |
-          # libtinfo5 from kernel.org mirror (working as of latest check)
-          wget -q https://mirrors.edge.kernel.org/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb
-          # libncurses5 from uni-trier mirror (still hosts the universe pool)
-          wget -q http://mirror.uni-trier.de/ubuntu/pool/universe/n/ncurses/libncurses5_6.3-2_amd64.deb
-          
-          sudo dpkg -i libtinfo5_6.3-2ubuntu0.1_amd64.deb
-          sudo dpkg -i libncurses5_6.3-2_amd64.deb
-          
-          rm -f libtinfo5_6.3-2ubuntu0.1_amd64.deb libncurses5_6.3-2_amd64.deb
-          echo "libncurses5 and libtinfo5 installed successfully"
+          # Root cause fix: apt lists were wiped above, so refresh them first.
+          sudo apt-get update
+          if sudo apt-get install -y libncurses5 libtinfo5; then
+            echo "✅ Installed libncurses5 and libtinfo5 from official Ubuntu 22.04 repos."
+          else
+            echo "⚠️ Official repo lookup failed; using verified mirror fallback..."
+            wget -q http://mirror.uni-trier.de/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb
+            wget -q http://mirror.uni-trier.de/ubuntu/pool/universe/n/ncurses/libncurses5_6.3-2_amd64.deb
+            sudo dpkg -i libtinfo5_6.3-2_amd64.deb libncurses5_6.3-2_amd64.deb || sudo apt-get -f install -y
+            rm -f libtinfo5_6.3-2_amd64.deb libncurses5_6.3-2_amd64.deb
+            echo "✅ Installed libncurses5 and libtinfo5 via mirror fallback."
+          fi
+          # Clean apt caches again to recover disk space
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
 
       - name: Setup Repo Tool
         run: |
@@ -443,7 +447,6 @@ jobs:
           # --- FIX 12: Delete unused huge source dirs/caches to free extra GB ---
           echo "Deleting unused CTS/developers/apt caches..."
           rm -rf cts developers 2>/dev/null || true
-          sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb 2>/dev/null || true
           rm -rf ~/.cache/* 2>/dev/null || true
 
       - name: 🪄 Surgically delete .repo caches to save space
