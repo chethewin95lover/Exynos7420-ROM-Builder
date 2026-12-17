@@ -26,7 +26,12 @@ jobs:
           sudo rm -rf /opt/hostedtoolcache
           sudo rm -rf /usr/local/share/boost
           sudo rm -rf /usr/local/share/chromium
+          sudo rm -rf /usr/local/go /usr/share/swift /opt/microsoft /usr/local/aws-cli /usr/local/aws
+          sudo rm -rf /opt/az /usr/share/az_* /usr/local/share/powershell /opt/microsoft/powershell
+          sudo rm -rf /home/runner/.rustup /home/runner/.cargo /usr/local/share/nvm /usr/local/nvm
+          sudo rm -rf /usr/share/miniconda /opt/miniconda 2>/dev/null || true
           sudo docker system prune -af
+          sudo apt-get autoremove -y
           sudo apt-get clean
           sudo swapoff -a || true
           sudo rm -f /swapfile || true
@@ -40,7 +45,6 @@ jobs:
 
       - name: 🔧 Install missing libncurses5 & libtinfo5
         run: |
-          # Root cause fix: apt lists were wiped above, so refresh them first.
           sudo apt-get update
           if sudo apt-get install -y libncurses5 libtinfo5; then
             echo "✅ Installed libncurses5 and libtinfo5 from official Ubuntu 22.04 repos."
@@ -52,7 +56,6 @@ jobs:
             rm -f libtinfo5_6.3-2_amd64.deb libncurses5_6.3-2_amd64.deb
             echo "✅ Installed libncurses5 and libtinfo5 via mirror fallback."
           fi
-          # Clean apt caches again to recover disk space
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/*
 
@@ -439,6 +442,7 @@ jobs:
             if ! grep -q "WITH_DEXPREOPT" "$BOARD_CFG"; then
               echo 'WITH_DEXPREOPT := false' >> "$BOARD_CFG"
               echo 'DEXPREOPT_USE_ART_IMAGE := false' >> "$BOARD_CFG"
+              echo 'DEXPREOPT_GENERATE_APEX_IMAGE := false' >> "$BOARD_CFG"
               echo 'MINIMIZE_CODE_SIZE := true' >> "$BOARD_CFG"
               echo "✅ Appended DEXPREOPT/MINIMIZE flags to $BOARD_CFG"
             fi
@@ -449,6 +453,16 @@ jobs:
           rm -rf cts developers 2>/dev/null || true
           rm -rf ~/.cache/* 2>/dev/null || true
 
+          # --- FIX 13: Aggressive extra source/prebuilt pruning to free ~20GB ---
+          echo "Pruning unused AOSP source trees and prebuilts to free disk..."
+          rm -rf cts developers sdk pdk platform_testing test 2>/dev/null || true
+          find device -maxdepth 1 -mindepth 1 -type d ! -name samsung ! -name samsung_slsi -exec rm -rf {} + 2>/dev/null || true
+          rm -rf hardware/qcom vendor/qcom device/qcom 2>/dev/null || true
+          rm -rf prebuilts/ndk prebuilts/sdk prebuilts/qemu-kernel 2>/dev/null || true
+          find prebuilts/clang/host/linux-x86 -maxdepth 1 -mindepth 1 -type d -name 'clang-*' ! -name 'clang-r450784d' -exec rm -rf {} + 2>/dev/null || true
+          echo "After FIX 13 pruning:"
+          df -h /
+
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
           echo "Deleting large caches but keeping the repo tool..."
@@ -457,9 +471,9 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 4GB Swap File (runner has 15.6GB RAM)
+      - name: 🧠 Create 2GB Swap File (runner has 15.6GB RAM)
         run: |
-          sudo fallocate -l 4G /swapfile
+          sudo fallocate -l 2G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
@@ -467,7 +481,9 @@ jobs:
           df -h /
 
       - name: Build ROM (Memory & Disk Optimized)
+        timeout-minutes: 360
         run: |
+          df -h /
           source build/envsetup.sh
           lunch ${{ github.event.inputs.target }}-${{ github.event.inputs.variant }}
 
@@ -479,7 +495,10 @@ jobs:
           export CFLAGS="$CFLAGS -Wno-error=format -g0"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0"
 
-          make bacon -j2 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true
+          make bacon -j2 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true DEXPREOPT_GENERATE_APEX_IMAGE=false
+
+          df -h /
+          echo "Build finished successfully."
 
       - name: Upload ROM Artifact
         uses: actions/upload-artifact@v4
