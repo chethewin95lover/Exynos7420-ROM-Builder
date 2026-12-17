@@ -39,10 +39,15 @@ jobs:
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
-      - name: 🔧 Install missing libncurses5 for Clang
+      - name: 🔧 Install missing libncurses5 & libtinfo5 (manual .deb)
         run: |
-          sudo apt-get install -y libncurses5 libtinfo5
-          echo "libncurses5 installed successfully"
+          # These packages were removed from newer Ubuntu repos, so install them manually
+          wget -q http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.4-2_amd64.deb
+          wget -q http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libncurses5_6.4-2_amd64.deb
+          sudo dpkg -i libtinfo5_6.4-2_amd64.deb
+          sudo dpkg -i libncurses5_6.4-2_amd64.deb
+          rm -f libtinfo5_6.4-2_amd64.deb libncurses5_6.4-2_amd64.deb
+          echo "libncurses5 and libtinfo5 installed successfully"
 
       - name: Setup Repo Tool
         run: |
@@ -362,19 +367,16 @@ jobs:
           python3 - <<'PYEOF'
           import os, re
 
-          # 1) Soong C/C++ global flags: "-g" -> "-g0"
           soong_global = "build/soong/cc/config/global.go"
           if os.path.exists(soong_global):
               with open(soong_global, "r") as f:
                   data = f.read()
-              # Replace exact quoted "-g" entries only
               data2 = data.replace('"-g"', '"-g0"')
               if data2 != data:
                   with open(soong_global, "w") as f:
                       f.write(data2)
                   print("✅ Patched build/soong/cc/config/global.go (-g -> -g0)")
 
-          # 2) Make combo flags: standalone -g -> -g0
           combo_dir = "build/make/core/combo"
           if os.path.isdir(combo_dir):
               for fn in os.listdir(combo_dir):
@@ -392,7 +394,6 @@ jobs:
                   except Exception:
                       pass
 
-          # 3) Java javac flags: "-g" -> "-g:none"
           java_cfg = "build/soong/java/config/config.go"
           if os.path.exists(java_cfg):
               with open(java_cfg, "r") as f:
@@ -413,7 +414,6 @@ jobs:
                       f.write(new_txt)
                   print("✅ Patched build/make/core/java.mk (-g -> -g:none)")
 
-          # 4) D8/R8: use --release instead of --debug to strip dex debug info
           for dex_file in ["build/soong/java/dex.go", "build/soong/java/r8.go"]:
               if os.path.exists(dex_file):
                   with open(dex_file, "r") as f:
@@ -472,7 +472,6 @@ jobs:
           export CFLAGS="$CFLAGS -Wno-error=format -g0"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0"
 
-          # Run make with DEXPREOPT disabled on command line too
           make bacon -j2 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true
 
       - name: Upload ROM Artifact
