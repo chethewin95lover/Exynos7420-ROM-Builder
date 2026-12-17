@@ -36,6 +36,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-17-jdk
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
       - name: 🔧 Install missing libncurses5 for Clang
         run: |
@@ -355,22 +357,110 @@ jobs:
           print("✅ FIX 9 completed for all Samsung AIDL HALs.")
           PYEOF
 
+          # --- FIX 10: Strip Debug Symbols Globally (-g0 / -g:none / --release) ---
+          echo "Stripping debug symbols globally to drastically shrink out/ disk usage..."
+          python3 - <<'PYEOF'
+          import os, re
+
+          # 1) Soong C/C++ global flags: "-g" -> "-g0"
+          soong_global = "build/soong/cc/config/global.go"
+          if os.path.exists(soong_global):
+              with open(soong_global, "r") as f:
+                  data = f.read()
+              # Replace exact quoted "-g" entries only
+              data2 = data.replace('"-g"', '"-g0"')
+              if data2 != data:
+                  with open(soong_global, "w") as f:
+                      f.write(data2)
+                  print("✅ Patched build/soong/cc/config/global.go (-g -> -g0)")
+
+          # 2) Make combo flags: standalone -g -> -g0
+          combo_dir = "build/make/core/combo"
+          if os.path.isdir(combo_dir):
+              for fn in os.listdir(combo_dir):
+                  if not fn.endswith(".mk"):
+                      continue
+                  p = os.path.join(combo_dir, fn)
+                  try:
+                      with open(p, "r") as f:
+                          txt = f.read()
+                      new_txt = re.sub(r'(?<=\s)-g(?=\s|$)', '-g0', txt)
+                      if new_txt != txt:
+                          with open(p, "w") as f:
+                              f.write(new_txt)
+                          print(f"✅ Patched {p} (-g -> -g0)")
+                  except Exception:
+                      pass
+
+          # 3) Java javac flags: "-g" -> "-g:none"
+          java_cfg = "build/soong/java/config/config.go"
+          if os.path.exists(java_cfg):
+              with open(java_cfg, "r") as f:
+                  data = f.read()
+              data2 = data.replace('"-g"', '"-g:none"')
+              if data2 != data:
+                  with open(java_cfg, "w") as f:
+                      f.write(data2)
+                  print("✅ Patched build/soong/java/config/config.go (-g -> -g:none)")
+
+          java_mk = "build/make/core/java.mk"
+          if os.path.exists(java_mk):
+              with open(java_mk, "r") as f:
+                  txt = f.read()
+              new_txt = re.sub(r'(?<=\s)-g(?=\s|$)', '-g:none', txt)
+              if new_txt != txt:
+                  with open(java_mk, "w") as f:
+                      f.write(new_txt)
+                  print("✅ Patched build/make/core/java.mk (-g -> -g:none)")
+
+          # 4) D8/R8: use --release instead of --debug to strip dex debug info
+          for dex_file in ["build/soong/java/dex.go", "build/soong/java/r8.go"]:
+              if os.path.exists(dex_file):
+                  with open(dex_file, "r") as f:
+                      data = f.read()
+                  data2 = data.replace('"--debug"', '"--release"')
+                  if data2 != data:
+                      with open(dex_file, "w") as f:
+                          f.write(data2)
+                      print(f"✅ Patched {dex_file} (--debug -> --release)")
+          PYEOF
+
+          # --- FIX 11: Disable DEXPREOPT & minimize code size ---
+          echo "Disabling DEXPREOPT to save gigabytes of odex/vdex/oat output..."
+          BOARD_CFG="device/samsung/universal7420-common/BoardConfigCommon.mk"
+          if [ -f "$BOARD_CFG" ]; then
+            if ! grep -q "WITH_DEXPREOPT" "$BOARD_CFG"; then
+              echo 'WITH_DEXPREOPT := false' >> "$BOARD_CFG"
+              echo 'DEXPREOPT_USE_ART_IMAGE := false' >> "$BOARD_CFG"
+              echo 'MINIMIZE_CODE_SIZE := true' >> "$BOARD_CFG"
+              echo "✅ Appended DEXPREOPT/MINIMIZE flags to $BOARD_CFG"
+            fi
+          fi
+
+          # --- FIX 12: Delete unused huge source dirs/caches to free extra GB ---
+          echo "Deleting unused CTS/developers/apt caches..."
+          rm -rf cts developers 2>/dev/null || true
+          sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb 2>/dev/null || true
+          rm -rf ~/.cache/* 2>/dev/null || true
+
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
           echo "Deleting large caches but keeping the repo tool..."
           rm -rf .repo/projects
           rm -rf .repo/project-objects
+          rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 16GB Swap File
+      - name: 🧠 Create 4GB Swap File (instead of 16GB, runner has 15.6GB RAM)
         run: |
-          sudo fallocate -l 16G /swapfile
+          sudo fallocate -l 4G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
           free -h
+          df -h /
 
-      - name: Build ROM (Memory-Optimized)
+      - name: Build ROM (Memory & Disk Optimized)
         run: |
           source build/envsetup.sh
           lunch ${{ github.event.inputs.target }}-${{ github.event.inputs.variant }}
@@ -379,10 +469,11 @@ jobs:
           export _JAVA_OPTIONS="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
 
-          export CFLAGS="$CFLAGS -Wno-error=format"
-          export CXXFLAGS="$CXXFLAGS -Wno-error=format"
+          export CFLAGS="$CFLAGS -Wno-error=format -g0"
+          export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0"
 
-          make bacon -j2
+          # Run make with DEXPREOPT disabled on command line too
+          make bacon -j2 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true
 
       - name: Upload ROM Artifact
         uses: actions/upload-artifact@v4
