@@ -169,131 +169,190 @@ jobs:
             echo "✅ Patched $file"
           done
 
-          # --- FIX 9: Ensure Light HAL AIDL Dependencies (brace-aware parser) ---
-          echo "Checking Light HAL AIDL dependency..."
+          # --- FIX 9: Auto-fix ALL Samsung AIDL NDK HALs (Light, Vibrator, etc.) ---
+          echo "Auto-fixing all Samsung AIDL HAL NDK dependencies..."
           python3 - <<'PYEOF'
-          import sys
+          import os, re, sys
 
-          import re
-
-          light_bp_path = "hardware/samsung/aidl/light/Android.bp"
-          target_name = "android.hardware.light-service.samsung"
-          # Only ONE version of a given aidl_interface may ever be depended
-          # on by a single module - Soong hard-errors on "multiple versions
-          # of the same aidl_interface" otherwise. V2 is what the tiramisu
-          # (Android 13) base tree actually generates headers for, so that
-          # is the single canonical dependency we want here.
-          canonical_version_dep = "android.hardware.light-V2-ndk"
-          needed_deps = [
-              canonical_version_dep,
-              "libbinder_ndk",
-          ]
-          # Matches any existing versioned light dependency, old or new
-          # naming scheme, so we can strip stale/conflicting entries before
-          # re-adding the single canonical one: "android.hardware.light-V1-ndk",
-          # "android.hardware.light-V2-ndk_platform", etc.
-          stale_dep_re = re.compile(
-              r'[ \t]*"android\.hardware\.light-V\d+-ndk(?:_platform)?",?\n?'
-          )
-
-          try:
-              with open(light_bp_path, "r") as f:
-                  content = f.read()
-          except FileNotFoundError:
-              print(f"⚠️ {light_bp_path} not found, skipping Light HAL fix.")
+          base_dir = "hardware/samsung/aidl"
+          if not os.path.isdir(base_dir):
+              print("No hardware/samsung/aidl directory found, skipping FIX 9.")
               sys.exit(0)
 
-          def find_module_span(text, module_name):
-              """
-              Brace-aware scan: find every top-level `cc_binary {` / `cc_library* {`
-              block, and return the (start, end) span of the one whose body
-              contains `name: "<module_name>"`. This correctly handles nested
-              braces (target{}, arch{}, cflags blocks, etc.) that a naive
-              regex with [^}]* cannot cross.
-              """
-              search_pos = 0
-              while True:
-                  brace_idx = text.find("{", search_pos)
-                  if brace_idx == -1:
-                      return None
-                  # Walk backwards from the brace to find the module keyword
-                  # (cc_binary, cc_library_shared, cc_library_static, etc.)
-                  head_start = text.rfind("\n", 0, brace_idx)
-                  head = text[head_start:brace_idx]
-                  if "{" in head or "}" in head:
-                      # not a simple "<keyword> {" header line, skip
-                      search_pos = brace_idx + 1
-                      continue
-
-                  # Count braces to find the matching close for this block
-                  depth = 1
-                  i = brace_idx + 1
-                  while depth > 0 and i < len(text):
-                      if text[i] == "{":
-                          depth += 1
-                      elif text[i] == "}":
-                          depth -= 1
+          def parse_top_level_blocks(text):
+              blocks = []
+              depth = 0
+              in_string = False
+              in_line_comment = False
+              in_block_comment = False
+              block_start = None
+              i = 0
+              n = len(text)
+              while i < n:
+                  c = text[i]
+                  nxt = text[i+1] if i+1 < n else ''
+                  if in_line_comment:
+                      if c == '\n':
+                          in_line_comment = False
                       i += 1
-                  if depth != 0:
-                      return None  # unbalanced file, bail out
-                  block_end = i  # index just past the matching '}'
-                  block = text[brace_idx:block_end]
+                      continue
+                  if in_block_comment:
+                      if c == '*' and nxt == '/':
+                          in_block_comment = False
+                          i += 2
+                          continue
+                      i += 1
+                      continue
+                  if in_string:
+                      if c == '\\':
+                          i += 2
+                          continue
+                      if c == '"':
+                          in_string = False
+                      i += 1
+                      continue
+                  if c == '/' and nxt == '/':
+                      in_line_comment = True
+                      i += 2
+                      continue
+                  if c == '/' and nxt == '*':
+                      in_block_comment = True
+                      i += 2
+                      continue
+                  if c == '"':
+                      in_string = True
+                      i += 1
+                      continue
+                  if c == '{':
+                      if depth == 0:
+                          line_start = text.rfind('\n', 0, i) + 1
+                          block_start = line_start
+                      depth += 1
+                  elif c == '}':
+                      depth -= 1
+                      if depth == 0 and block_start is not None:
+                          block_end = i + 1
+                          blocks.append((block_start, block_end, text[block_start:block_end]))
+                          block_start = None
+                  i += 1
+              return blocks
 
-                  if f'name: "{module_name}"' in block or f"name: '{module_name}'" in block:
-                      return (brace_idx, block_end)
+          def get_canonical_dep(hal):
+              candidates = [hal]
+              if '-' in hal:
+                  candidates.append(hal.split('-')[0])
+              for h in candidates:
+                  api_dir = f"hardware/interfaces/{h}/aidl/aidl_api/android.hardware.{h}"
+                  if os.path.isdir(api_dir):
+                      versions = [int(d) for d in os.listdir(api_dir) if d.isdigit()]
+                      if versions:
+                          vmax = max(versions)
+                          return f"android.hardware.{h}-V{vmax}-ndk"
+                  bp = f"hardware/interfaces/{h}/aidl/Android.bp"
+                  if os.path.exists(bp):
+                      try:
+                          with open(bp, 'r') as f:
+                              txt = f.read()
+                          m = re.search(r'versions(?:_with_info)?\s*:\s*\[(.*?)\]', txt, re.DOTALL)
+                          if m:
+                              nums = [int(x) for x in re.findall(r'"(?:version:")?(\d+)"', m.group(1))]
+                              if not nums:
+                                  nums = [int(x) for x in re.findall(r'\b(\d+)\b', m.group(1))]
+                              if nums:
+                                  return f"android.hardware.{h}-V{max(nums)}-ndk"
+                      except Exception:
+                          pass
+                  if os.path.isdir(f"hardware/interfaces/{h}/aidl"):
+                      return f"android.hardware.{h}-ndk"
+              return None
 
-                  search_pos = block_end
+          for hal in sorted(os.listdir(base_dir)):
+              hal_dir = os.path.join(base_dir, hal)
+              if not os.path.isdir(hal_dir):
+                  continue
+              canonical = get_canonical_dep(hal)
+              if not canonical:
+                  print(f"⚠️ Could not determine canonical AIDL NDK dep for HAL '{hal}', skipping.")
+                  continue
+              print(f"Processing Samsung AIDL HAL '{hal}' -> canonical dep: {canonical}")
 
-          span = find_module_span(content, target_name)
+              base_name = hal.split('-')[0]
+              stale_re = re.compile(
+                  r'[ \t]*"android\.hardware\.' + re.escape(base_name) + r'-(?:V\d+-)?ndk(?:_platform)?",?\r?\n?'
+              )
 
-          if span is None:
-              print(f"⚠️ Could not locate module '{target_name}' in {light_bp_path} "
-                    f"(file may have been restructured upstream).")
-          else:
-              start, end = span
-              block = content[start:end]
-              original_block = block
+              for root, dirs, files in os.walk(hal_dir):
+                  for fname in files:
+                      if not fname.endswith('.bp'):
+                          continue
+                      bp_path = os.path.join(root, fname)
+                      try:
+                          with open(bp_path, 'r') as f:
+                              content = f.read()
+                      except Exception as e:
+                          print(f"⚠️ Failed to read {bp_path}: {e}")
+                          continue
 
-              # Step 1: strip out ANY existing versioned light-ndk deps first,
-              # old naming or new, so we never end up depending on more than
-              # one version of the same aidl_interface at once.
-              block = stale_dep_re.sub("", block)
+                      blocks = parse_top_level_blocks(content)
+                      if not blocks:
+                          continue
 
-              # Step 2: add back deps that aren't already present (after the
-              # scrub above, none of the versioned ones will be - this also
-              # keeps the step idempotent across re-runs / cached checkouts).
-              missing_deps = [d for d in needed_deps if d not in block]
+                      changed_any = False
+                      new_content = content
 
-              if not missing_deps and block == original_block:
-                  print("✅ Light HAL AIDL dependency already correct, nothing to do.")
-              else:
-                  dep_lines = "".join(f'\n        "{d}",' for d in missing_deps)
+                      for start, end, block in reversed(blocks):
+                          header_line = block.split('\n', 1)[0].strip()
+                          is_module = any(kw in header_line for kw in [
+                              'cc_binary', 'cc_library_shared', 'cc_library_static',
+                              'cc_library', 'cc_defaults', 'cc_test'
+                          ])
+                          if not is_module:
+                              continue
 
-                  if "shared_libs:" in block:
-                      marker = "shared_libs:"
-                      marker_idx = block.index(marker)
-                      bracket_idx = block.index("[", marker_idx)
-                      new_block = block[: bracket_idx + 1] + dep_lines + block[bracket_idx + 1 :]
-                  else:
-                      # No shared_libs array left (e.g. it only ever held the
-                      # stale light deps we just stripped): insert one just
-                      # before the block's own final closing brace.
-                      insert_at = len(block) - 1  # position of the final "}"
-                      new_block = (
-                          block[:insert_at]
-                          + f"    shared_libs: [{dep_lines}\n    ],\n"
-                          + block[insert_at:]
-                      )
+                          has_name = re.search(r'name\s*:\s*"[^"]*"', block)
+                          name_val = has_name.group(0) if has_name else ''
+                          if not (('samsung' in name_val) or ('service' in name_val) or (base_name in name_val)):
+                              if f'android.hardware.{base_name}' not in block and 'aidl' not in block:
+                                  continue
 
-                  content = content[:start] + new_block + content[end:]
-                  with open(light_bp_path, "w") as f:
-                      f.write(content)
+                          original_block = block
+                          new_block = stale_re.sub('', block)
 
-                  print(f"✅ Patched '{target_name}': scrubbed stale version(s), "
-                        f"ensured {', '.join(needed_deps)}")
-                  print("----- Resulting module block -----")
-                  print(new_block)
-                  print("-----------------------------------")
+                          needed = []
+                          if canonical not in new_block:
+                              needed.append(canonical)
+                          if '"libbinder_ndk"' not in new_block:
+                              needed.append('libbinder_ndk')
+
+                          if not needed and new_block == original_block:
+                              continue
+
+                          dep_lines = ''.join(f'\n        "{d}",' for d in needed)
+
+                          if 'shared_libs:' in new_block:
+                              m = re.search(r'shared_libs\s*:\s*\[', new_block)
+                              if m:
+                                  insert_pos = m.end()
+                                  new_block = new_block[:insert_pos] + dep_lines + new_block[insert_pos:]
+                          else:
+                              last_brace = new_block.rfind('}')
+                              if last_brace != -1:
+                                  new_block = (
+                                      new_block[:last_brace]
+                                      + f'    shared_libs: [{dep_lines}\n    ],\n'
+                                      + new_block[last_brace:]
+                                  )
+
+                          new_content = new_content[:start] + new_block + new_content[end:]
+                          changed_any = True
+                          print(f"✅ Patched module in {bp_path}: ensured {canonical}, libbinder_ndk")
+
+                      if changed_any:
+                          with open(bp_path, 'w') as f:
+                              f.write(new_content)
+                          print(f"💾 Wrote updated {bp_path}")
+
+          print("✅ FIX 9 completed for all Samsung AIDL HALs.")
           PYEOF
 
       - name: 🪄 Surgically delete .repo caches to save space
