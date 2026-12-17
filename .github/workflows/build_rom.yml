@@ -11,6 +11,11 @@ on:
         description: 'Build variant (user, userdebug, eng)'
         default: 'userdebug'
 
+# Prevent any concurrent run or trigger from canceling an active build
+concurrency:
+  group: build-evolutionx-zenlte
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -487,19 +492,24 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 2GB Swap File (runner has 15.6GB RAM)
+      - name: 🧠 Create 4GB Swap File and tune swappiness
         run: |
-          sudo fallocate -l 2G /swapfile
+          sudo fallocate -l 4G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
+          sudo sysctl vm.swappiness=100
           free -h
           df -h /
 
       - name: Build ROM (Memory & Disk Optimized)
         timeout-minutes: 360
         run: |
+          echo "=== System resources before build ==="
+          free -h
           df -h /
+          nproc
+
           source build/envsetup.sh
           lunch ${{ github.event.inputs.target }}-${{ github.event.inputs.variant }}
 
@@ -509,11 +519,18 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           export DISABLE_LTO=true
 
+          # Cap Go memory for soong_build so it triggers GC instead of OOM/SIGTERM
+          export GOMEMLIMIT=6GiB
+          export GOGC=50
+
           export CFLAGS="$CFLAGS -Wno-error=format -g0 -fno-lto"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0 -fno-lto"
 
-          make bacon -j2 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true DEXPREOPT_GENERATE_APEX_IMAGE=false
+          # Use -j1 to minimize peak RAM usage and prevent hosted runner shutdowns
+          make bacon -j1 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true DEXPREOPT_GENERATE_APEX_IMAGE=false
 
+          echo "=== System resources after build ==="
+          free -h
           df -h /
           echo "Build finished successfully."
 
