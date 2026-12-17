@@ -39,14 +39,17 @@ jobs:
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
-      - name: 🔧 Install missing libncurses5 & libtinfo5 (manual .deb)
+      - name: 🔧 Install missing libncurses5 & libtinfo5 (working mirrors)
         run: |
-          # These packages were removed from newer Ubuntu repos, so install them manually
-          wget -q http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.4-2_amd64.deb
-          wget -q http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libncurses5_6.4-2_amd64.deb
-          sudo dpkg -i libtinfo5_6.4-2_amd64.deb
-          sudo dpkg -i libncurses5_6.4-2_amd64.deb
-          rm -f libtinfo5_6.4-2_amd64.deb libncurses5_6.4-2_amd64.deb
+          # libtinfo5 from kernel.org mirror (working as of latest check)
+          wget -q https://mirrors.edge.kernel.org/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb
+          # libncurses5 from uni-trier mirror (still hosts the universe pool)
+          wget -q http://mirror.uni-trier.de/ubuntu/pool/universe/n/ncurses/libncurses5_6.3-2_amd64.deb
+          
+          sudo dpkg -i libtinfo5_6.3-2ubuntu0.1_amd64.deb
+          sudo dpkg -i libncurses5_6.3-2_amd64.deb
+          
+          rm -f libtinfo5_6.3-2ubuntu0.1_amd64.deb libncurses5_6.3-2_amd64.deb
           echo "libncurses5 and libtinfo5 installed successfully"
 
       - name: Setup Repo Tool
@@ -451,7 +454,7 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 4GB Swap File (instead of 16GB, runner has 15.6GB RAM)
+      - name: 🧠 Create 4GB Swap File (runner has 15.6GB RAM)
         run: |
           sudo fallocate -l 4G /swapfile
           sudo chmod 600 /swapfile
@@ -467,6 +470,7 @@ jobs:
 
           export USE_CCACHE=0
           export _JAVA_OPTIONS="-Xmx4g"
+          export SOONG_JAVA_MEMORY="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
 
           export CFLAGS="$CFLAGS -Wno-error=format -g0"
