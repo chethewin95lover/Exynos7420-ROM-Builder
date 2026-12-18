@@ -509,12 +509,10 @@ jobs:
             fi
           fi
 
-          # --- FIX 12: Safe pruning (do NOT delete vendor/qcom, hardware/qcom, or prebuilts) ---
-          echo "Safe pruning of unused AOSP sources..."
-          rm -rf cts developers sdk pdk platform_testing 2>/dev/null || true
-          find device -maxdepth 1 -mindepth 1 -type d ! -name samsung ! -name samsung_slsi ! -name lineage ! -name generic -exec rm -rf {} + 2>/dev/null || true
+          # --- FIX 12: Only clean truly safe caches (do NOT delete repo-tracked dirs) ---
+          echo "Cleaning only safe caches (no repo-tracked directory deletion)..."
           rm -rf ~/.cache/* 2>/dev/null || true
-          echo "After safe pruning:"
+          echo "After safe cache cleanup:"
           df -h /
 
       - name: 🪄 Surgically delete .repo caches to save space
