@@ -537,6 +537,63 @@ jobs:
           rm -rf ~/.cache/* 2>/dev/null || true
           df -h /
 
+          # --- FIX 13: Ensure kotlinx_coroutines-host has annotations dep ---
+          echo "Patching kotlinx.coroutines Android.bp to add missing annotations dependency..."
+          python3 - <<'PYEOF'
+          import os, re
+
+          bp_path = "external/kotlinx.coroutines/Android.bp"
+          if not os.path.exists(bp_path):
+              print("⚠️ external/kotlinx.coroutines/Android.bp not found, skipping FIX 13.")
+              raise SystemExit(0)
+
+          with open(bp_path, "r") as f:
+              content = f.read()
+
+          if '"annotations"' in content:
+              print("✅ annotations already present in external/kotlinx.coroutines/Android.bp.")
+              raise SystemExit(0)
+
+          idx = content.find('name: "kotlinx_coroutines-host"')
+          if idx == -1:
+              print("⚠️ kotlinx_coroutines-host module not found; leaving Android.bp unchanged.")
+              raise SystemExit(0)
+
+          open_brace = content.rfind("{", 0, idx)
+          if open_brace == -1:
+              print("⚠️ opening brace not found; leaving Android.bp unchanged.")
+              raise SystemExit(0)
+
+          depth = 0
+          i = open_brace
+          while i < len(content):
+              if content[i] == "{":
+                  depth += 1
+              elif content[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      break
+              i += 1
+
+          if depth != 0:
+              print("⚠️ unbalanced braces; leaving Android.bp unchanged.")
+              raise SystemExit(0)
+
+          close_brace = i
+          block = content[open_brace:close_brace + 1]
+
+          m = re.search(r'libs\s*:\s*\[', block)
+          if not m:
+              print("⚠️ libs array not found in kotlinx_coroutines-host block; leaving unchanged.")
+              raise SystemExit(0)
+
+          ins = open_brace + m.end()
+          new_content = content[:ins] + '\n        "annotations",' + content[ins:]
+          with open(bp_path, "w") as f:
+              f.write(new_content)
+          print("✅ Patched external/kotlinx.coroutines/Android.bp (added annotations to kotlinx_coroutines-host).")
+          PYEOF
+
       - name: 🔧 Fix exynos5 dependency conflict & ensure ExynosRect.h
         run: |
           echo "Cleaning exynos5 dependency from device tree dependency files (prevents roomservice conflict)..."
@@ -639,7 +696,6 @@ jobs:
           export CFLAGS="$CFLAGS -Wno-error=format -g0 -fno-lto"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0 -fno-lto"
 
-          # Trigger Soong bootstrap + Android.bp analysis only (no compilation)
           m nothing -j2
 
           echo "=== Soong bootstrap finished ==="
