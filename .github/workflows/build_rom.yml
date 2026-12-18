@@ -105,6 +105,42 @@ jobs:
           ./apply.sh
           cd ..
 
+      - name: 🔧 Patch roomservice.py to handle GitHub API rate limits
+        run: |
+          echo "Patching roomservice.py to gracefully handle GitHub API 403 rate limits..."
+          python3 - <<'PYEOF'
+          import re
+
+          path = "vendor/lineage/build/tools/roomservice.py"
+          try:
+              with open(path, "r") as f:
+                  content = f.read()
+          except FileNotFoundError:
+              print(f"WARNING: {path} not found, skipping roomservice patch.")
+              raise SystemExit(0)
+
+          pattern = r'^(\s*)result = json\.loads\(urllib\.request\.urlopen\(githubreq.*$'
+          match = re.search(pattern, content, re.MULTILINE)
+
+          if not match:
+              print("WARNING: Could not find the target urlopen line in roomservice.py")
+              raise SystemExit(0)
+
+          indent = match.group(1)
+          replacement = (
+              f"{indent}try:\n"
+              f"{indent}    result = json.loads(urllib.request.urlopen(githubreq, timeout=5).read().decode())\n"
+              f"{indent}except Exception as e:\n"
+              f"{indent}    print(\"Warning: GitHub API request failed (%s), using fallback branch\" % e)\n"
+              f"{indent}    return \"lineage-20\""
+          )
+
+          content = content[:match.start()] + replacement + content[match.end():]
+          with open(path, "w") as f:
+              f.write(content)
+          print("✅ Patched roomservice.py successfully")
+          PYEOF
+
       - name: 🔧 Ultimate Self-Healing Patches
         run: |
           # --- FIX 1: Obsolete SELinux Variable ---
@@ -489,7 +525,7 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 2GB Swap File
+      - name: 🧠 Create 2GB Swap File (runner has 15.6GB RAM)
         run: |
           sudo fallocate -l 2G /swapfile
           sudo chmod 600 /swapfile
@@ -513,6 +549,7 @@ jobs:
           export _JAVA_OPTIONS="-Xmx4g"
           export SOONG_JAVA_MEMORY="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
+          export ROOMSERVICE_BRANCHES="lineage-20 lineage-19.1 lineage-18.1"
 
           export CFLAGS="$CFLAGS -Wno-error=format -g0 -fno-lto"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0 -fno-lto"
