@@ -653,7 +653,12 @@ jobs:
       - name: 🧹 Prune unused worktrees (safe now that repo manifest is saved)
         run: |
           echo "Pruning unused AOSP worktrees to free disk..."
-          rm -rf cts developers sdk pdk platform_testing 2>/dev/null || true
+          # NOTE: "sdk" intentionally removed from this list. The sdk/ project contains
+          # sdk/annotations/Android.bp, which defines the "annotations" Soong module that
+          # external/kotlinx.coroutines (kotlinx_coroutines-host) depends on via libs: ["annotations"].
+          # Deleting sdk/ here caused: "module kotlinx_coroutines-host missing dependencies: annotations"
+          # much later in the build, because Soong couldn't resolve that module anymore.
+          rm -rf cts developers pdk platform_testing 2>/dev/null || true
           echo "After worktree pruning:"
           df -h /
 
