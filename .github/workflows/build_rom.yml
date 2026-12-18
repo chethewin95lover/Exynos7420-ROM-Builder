@@ -670,7 +670,7 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 8GB Swap File + tune swappiness (Soong OOM fix)
+      - name: 🧠 Create 8GB Swap File + tune swappiness (OOM fix for Soong bootstrap and the main build)
         run: |
           sudo fallocate -l 8G /swapfile
           sudo chmod 600 /swapfile
@@ -707,13 +707,6 @@ jobs:
           free -h
           df -h /
 
-      - name: 💾 Free swap file after Soong bootstrap
-        run: |
-          sudo swapoff /swapfile || true
-          sudo rm -f /swapfile || true
-          free -h
-          df -h /
-
       - name: Build ROM (Memory & Disk Optimized)
         timeout-minutes: 360
         run: |
@@ -740,6 +733,14 @@ jobs:
           free -h
           df -h /
           echo "Build finished successfully."
+
+      - name: 💾 Free swap file after build
+        if: always()
+        run: |
+          sudo swapoff /swapfile || true
+          sudo rm -f /swapfile || true
+          free -h
+          df -h /
 
       - name: Upload ROM Artifact
         uses: actions/upload-artifact@v4
