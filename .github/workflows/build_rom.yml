@@ -525,12 +525,14 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 2GB Swap File (runner has 15.6GB RAM)
+      - name: 🧠 Create 8GB Swap File + tune swappiness (Soong OOM fix)
         run: |
-          sudo fallocate -l 2G /swapfile
+          sudo fallocate -l 8G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
+          sudo sysctl vm.swappiness=100
+          sudo sysctl vm.vfs_cache_pressure=200
           free -h
           df -h /
 
