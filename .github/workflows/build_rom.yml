@@ -11,11 +11,6 @@ on:
         description: 'Build variant (user, userdebug, eng)'
         default: 'userdebug'
 
-# Prevent any concurrent run or trigger from canceling an active build
-concurrency:
-  group: build-evolutionx-zenlte
-  cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -479,10 +474,16 @@ jobs:
             fi
           fi
 
-          # --- FIX 12: Delete only proven-safe unused dirs/caches (NO test/sdk/device pruning!) ---
-          echo "Deleting unused CTS/developers/apt caches..."
-          rm -rf cts developers 2>/dev/null || true
+          # --- FIX 12: Safe pruning (keep test, art/test, device/lineage) ---
+          echo "Safe pruning of unused AOSP sources and prebuilts..."
+          rm -rf cts developers sdk pdk platform_testing 2>/dev/null || true
+          find device -maxdepth 1 -mindepth 1 -type d ! -name samsung ! -name samsung_slsi ! -name lineage ! -name generic -exec rm -rf {} + 2>/dev/null || true
+          rm -rf hardware/qcom vendor/qcom device/qcom 2>/dev/null || true
+          rm -rf prebuilts/ndk prebuilts/sdk prebuilts/qemu-kernel 2>/dev/null || true
+          find prebuilts/clang/host/linux-x86 -maxdepth 1 -mindepth 1 -type d -name 'clang-*' ! -name 'clang-r450784d' -exec rm -rf {} + 2>/dev/null || true
           rm -rf ~/.cache/* 2>/dev/null || true
+          echo "After safe pruning:"
+          df -h /
 
       - name: 🪄 Surgically delete .repo caches to save space
         run: |
@@ -492,13 +493,12 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 4GB Swap File and tune swappiness
+      - name: 🧠 Create 2GB Swap File (runner has 15.6GB RAM)
         run: |
-          sudo fallocate -l 4G /swapfile
+          sudo fallocate -l 2G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
-          sudo sysctl vm.swappiness=100
           free -h
           df -h /
 
@@ -517,17 +517,11 @@ jobs:
           export _JAVA_OPTIONS="-Xmx4g"
           export SOONG_JAVA_MEMORY="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
-          export DISABLE_LTO=true
-
-          # Cap Go memory for soong_build so it triggers GC instead of OOM/SIGTERM
-          export GOMEMLIMIT=6GiB
-          export GOGC=50
 
           export CFLAGS="$CFLAGS -Wno-error=format -g0 -fno-lto"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0 -fno-lto"
 
-          # Use -j1 to minimize peak RAM usage and prevent hosted runner shutdowns
-          make bacon -j1 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true DEXPREOPT_GENERATE_APEX_IMAGE=false
+          make bacon -j2 WITH_DEXPREOPT=false DISABLE_DEXPREOPT=true DEXPREOPT_GENERATE_APEX_IMAGE=false
 
           echo "=== System resources after build ==="
           free -h
