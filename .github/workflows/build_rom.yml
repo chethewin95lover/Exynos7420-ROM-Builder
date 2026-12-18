@@ -67,6 +67,29 @@ jobs:
           chmod a+x ~/bin/repo
           echo "$HOME/bin" >> $GITHUB_PATH
 
+      - name: 🔧 Verify exynos5 repo/branch (auto-patch manifest if needed)
+        run: |
+          set -e
+          URL="https://github.com/samsungexynos7420/android_hardware_samsung_slsi-linaro_exynos5"
+          if ! git ls-remote "$URL" >/dev/null 2>&1; then
+            echo "⚠️ exynos5 repo unreachable — removing entry from local manifest; fallback step will handle headers"
+            sed -i '/android_hardware_samsung_slsi-linaro_exynos5/d' local_manifest.xml
+            exit 0
+          fi
+          CHOSEN=""
+          for br in lineage-19.1 lineage-20.0 lineage-20 lineage-21.0 lineage-18.1 master main; do
+            if git ls-remote --heads "$URL" "refs/heads/$br" 2>/dev/null | grep -q "refs/heads/$br"; then
+              CHOSEN="$br"; break
+            fi
+          done
+          if [ -z "$CHOSEN" ]; then
+            echo "⚠️ No known branch found for exynos5; keeping manifest as-is"
+          else
+            echo "exynos5 branch chosen: $CHOSEN"
+            sed -i -E "s|(android_hardware_samsung_slsi-linaro_exynos5\".*revision=\")[^\"]*\"|\1${CHOSEN}\"|" local_manifest.xml
+          fi
+          grep exynos5 local_manifest.xml || true
+
       - name: Sync Evolution X Source (Android 13)
         run: |
           git config --global user.name "GitHub Actions"
@@ -514,6 +537,46 @@ jobs:
           rm -rf ~/.cache/* 2>/dev/null || true
           df -h /
 
+      - name: 🔧 Fix exynos5 dependency conflict & ensure ExynosRect.h
+        run: |
+          echo "Cleaning exynos5 dependency from device tree dependency files (prevents roomservice conflict)..."
+          for f in device/samsung/universal7420-common/lineage.dependencies device/samsung/zenlte/lineage.dependencies; do
+            if [ -f "$f" ]; then
+              python3 -c "import json; p='$f'; d=json.load(open(p)); d2=[x for x in d if 'exynos5' not in x.get('repository','')]; json.dump(d2, open(p,'w'), indent=2); print('cleaned exynos5 from', p)" || echo "⚠️ could not parse $f (continuing)"
+            fi
+          done
+
+          HDR="hardware/samsung_slsi-linaro/exynos5/include/ExynosRect.h"
+          if [ -f "$HDR" ]; then
+            echo "✅ ExynosRect.h already present"
+            exit 0
+          fi
+
+          echo "⚠️ ExynosRect.h missing — searching tree..."
+          FOUND=$(find hardware -name "ExynosRect.h" 2>/dev/null | head -n 1 || true)
+          if [ -n "$FOUND" ]; then
+            mkdir -p hardware/samsung_slsi-linaro/exynos5/include
+            cp "$FOUND" hardware/samsung_slsi-linaro/exynos5/include/ExynosRect.h
+            echo "✅ Copied ExynosRect.h from $FOUND"
+            exit 0
+          fi
+
+          echo "Cloning exynos5 repo with branch fallback..."
+          for br in lineage-19.1 lineage-20.0 lineage-20 lineage-21.0 lineage-18.1 master main; do
+            rm -rf /tmp/exynos5_try
+            if git clone --depth=1 -b "$br" https://github.com/samsungexynos7420/android_hardware_samsung_slsi-linaro_exynos5 /tmp/exynos5_try >/dev/null 2>&1; then
+              if find /tmp/exynos5_try -name "ExynosRect.h" | grep -q .; then
+                rm -rf hardware/samsung_slsi-linaro/exynos5
+                cp -r /tmp/exynos5_try hardware/samsung_slsi-linaro/exynos5
+                echo "✅ Restored exynos5 from branch $br"
+                exit 0
+              fi
+            fi
+          done
+
+          echo "❌ Could not restore ExynosRect.h — aborting"
+          exit 1
+
       - name: 🔧 Pre-generate repo manifest & stub repo (fixes cts rev-parse crash)
         run: |
           set -e
@@ -521,10 +584,14 @@ jobs:
           python3 .repo/repo/repo manifest -o - -r | grep -Ev "proprietary_" > /tmp/build-manifest.xml || true
           echo "Pre-generated manifest: $(wc -c < /tmp/build-manifest.xml) bytes"
 
-          # Write Python stub via base64 (single line, safe in both YAML & Bash)
-          echo 'IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoKaW1wb3J0IHN5cwp0cnk6CiAgICBzeXMuc3Rkb3V0LndyaXRlKG9wZW4oIi90bXAvYnVpbGQtbWFuaWZlc3QueG1sIikucmVhZCgpKQpleGNlcHQgRXhjZXB0aW9uOgogICAgcGFzcwo=' | base64 -d > .repo/repo/repo
+          printf '%s\n' \
+            '#!/usr/bin/env python3' \
+            'import sys' \
+            'if len(sys.argv) > 1 and sys.argv[1] == "manifest":' \
+            '    sys.stdout.write(open("/tmp/build-manifest.xml").read())' \
+            'sys.exit(0)' > .repo/repo/repo
           chmod +x .repo/repo/repo
-          echo "✅ Stubbed .repo/repo/repo to serve saved manifest"
+          echo "✅ Stubbed .repo/repo/repo (manifest → saved XML, other commands → no-op)"
 
       - name: 🧹 Prune unused worktrees (safe now that repo manifest is saved)
         run: |
@@ -549,6 +616,40 @@ jobs:
           sudo swapon /swapfile
           sudo sysctl vm.swappiness=100
           sudo sysctl vm.vfs_cache_pressure=200
+          free -h
+          df -h /
+
+      - name: 🔨 Soong bootstrap (with 8GB swap for OOM safety)
+        timeout-minutes: 150
+        run: |
+          echo "=== System resources before Soong ==="
+          free -h
+          df -h /
+          nproc
+
+          source build/envsetup.sh
+          lunch ${{ github.event.inputs.target }}-${{ github.event.inputs.variant }}
+
+          export USE_CCACHE=0
+          export _JAVA_OPTIONS="-Xmx4g"
+          export SOONG_JAVA_MEMORY="-Xmx4g"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export ROOMSERVICE_BRANCHES="lineage-20 lineage-19.1 lineage-18.1"
+
+          export CFLAGS="$CFLAGS -Wno-error=format -g0 -fno-lto"
+          export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0 -fno-lto"
+
+          # Trigger Soong bootstrap + Android.bp analysis only (no compilation)
+          m nothing -j2
+
+          echo "=== Soong bootstrap finished ==="
+          free -h
+          df -h /
+
+      - name: 💾 Free swap file after Soong bootstrap
+        run: |
+          sudo swapoff /swapfile || true
+          sudo rm -f /swapfile || true
           free -h
           df -h /
 
