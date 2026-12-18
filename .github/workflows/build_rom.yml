@@ -509,10 +509,28 @@ jobs:
             fi
           fi
 
-          # --- FIX 12: Only clean truly safe caches (do NOT delete repo-tracked dirs) ---
-          echo "Cleaning only safe caches (no repo-tracked directory deletion)..."
+          # --- FIX 12: Only clean safe caches here; worktree pruning happens AFTER manifest pre-gen ---
+          echo "Cleaning safe caches..."
           rm -rf ~/.cache/* 2>/dev/null || true
-          echo "After safe cache cleanup:"
+          df -h /
+
+      - name: 🔧 Pre-generate repo manifest & stub repo (fixes cts rev-parse crash)
+        run: |
+          set -e
+          echo "Generating build-manifest before pruning..."
+          python3 .repo/repo/repo manifest -o - -r | grep -Ev "proprietary_" > /tmp/build-manifest.xml || true
+          echo "Pre-generated manifest: $(wc -c < /tmp/build-manifest.xml) bytes"
+
+          # Write Python stub via base64 (single line, safe in both YAML & Bash)
+          echo 'IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoKaW1wb3J0IHN5cwp0cnk6CiAgICBzeXMuc3Rkb3V0LndyaXRlKG9wZW4oIi90bXAvYnVpbGQtbWFuaWZlc3QueG1sIikucmVhZCgpKQpleGNlcHQgRXhjZXB0aW9uOgogICAgcGFzcwo=' | base64 -d > .repo/repo/repo
+          chmod +x .repo/repo/repo
+          echo "✅ Stubbed .repo/repo/repo to serve saved manifest"
+
+      - name: 🧹 Prune unused worktrees (safe now that repo manifest is saved)
+        run: |
+          echo "Pruning unused AOSP worktrees to free disk..."
+          rm -rf cts developers sdk pdk platform_testing 2>/dev/null || true
+          echo "After worktree pruning:"
           df -h /
 
       - name: 🪄 Surgically delete .repo caches to save space
