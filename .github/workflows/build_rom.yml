@@ -187,7 +187,7 @@ jobs:
             echo "✅ Patched $file"
           done
 
-          # --- FIX 9: Auto-fix ALL Samsung AIDL NDK HALs (Light, Vibrator, etc.) ---
+          # --- FIX 9: Auto-fix ALL Samsung AIDL NDK HALs ---
           echo "Auto-fixing all Samsung AIDL HAL NDK dependencies..."
           python3 - <<'PYEOF'
           import os, re, sys
@@ -373,7 +373,7 @@ jobs:
           print("✅ FIX 9 completed for all Samsung AIDL HALs.")
           PYEOF
 
-          # --- FIX 10: Strip Debug Symbols & Disable ThinLTO/PGO Globally ---
+          # --- FIX 10: Strip Debug Symbols & Disable ThinLTO/PGO ---
           echo "Stripping debug symbols, ThinLTO, and PGO flags to drastically shrink out/ disk usage..."
           python3 - <<'PYEOF'
           import os, re
@@ -435,7 +435,6 @@ jobs:
                           f.write(data2)
                       print(f"✅ Patched {dex_file} (--debug -> --release)")
 
-          # Disable ThinLTO and PGO across Soong, ART, and VIXL to save tens of GBs of intermediates
           lto_targets = ["build/soong/cc", "art", "external/vixl"]
           for target_dir in lto_targets:
               if not os.path.isdir(target_dir):
@@ -474,13 +473,10 @@ jobs:
             fi
           fi
 
-          # --- FIX 12: Safe pruning (keep test, art/test, device/lineage) ---
-          echo "Safe pruning of unused AOSP sources and prebuilts..."
+          # --- FIX 12: Safe pruning (do NOT delete vendor/qcom, hardware/qcom, or prebuilts) ---
+          echo "Safe pruning of unused AOSP sources..."
           rm -rf cts developers sdk pdk platform_testing 2>/dev/null || true
           find device -maxdepth 1 -mindepth 1 -type d ! -name samsung ! -name samsung_slsi ! -name lineage ! -name generic -exec rm -rf {} + 2>/dev/null || true
-          rm -rf hardware/qcom vendor/qcom device/qcom 2>/dev/null || true
-          rm -rf prebuilts/ndk prebuilts/sdk prebuilts/qemu-kernel 2>/dev/null || true
-          find prebuilts/clang/host/linux-x86 -maxdepth 1 -mindepth 1 -type d -name 'clang-*' ! -name 'clang-r450784d' -exec rm -rf {} + 2>/dev/null || true
           rm -rf ~/.cache/* 2>/dev/null || true
           echo "After safe pruning:"
           df -h /
@@ -493,7 +489,7 @@ jobs:
           rm -rf .repo/trace2* 2>/dev/null || true
           df -h /
 
-      - name: 🧠 Create 2GB Swap File (runner has 15.6GB RAM)
+      - name: 🧠 Create 2GB Swap File
         run: |
           sudo fallocate -l 2G /swapfile
           sudo chmod 600 /swapfile
