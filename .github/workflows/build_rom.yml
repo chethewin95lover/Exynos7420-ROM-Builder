@@ -510,7 +510,14 @@ jobs:
                           new_txt = new_txt.replace('"-flto=thin"', '"-fno-lto"')
                           new_txt = new_txt.replace('"-fsplit-lto-unit"', '"-fno-lto"')
                           new_txt = new_txt.replace('"-Wno-backend-plugin"', '"-Wno-unused-command-line-argument"')
-                          new_txt = re.sub(r'"-fprofile-use=[^"]*"', '"-Wno-unused-command-line-argument"', new_txt)
+                          # NOTE: intentionally NOT touching "-fprofile-use=..." literals anymore.
+                          # Several Go sources build this flag with fmt.Sprintf("-fprofile-use=%s", profilePath);
+                          # replacing just the quoted format string here strips the %s verb while the
+                          # profilePath argument is still passed to Sprintf elsewhere, so Go emits
+                          # "...%!(EXTRA string=<profilePath>)" into the literal compiler command line.
+                          # That string contains unescaped parens, which crashes the shell that runs it
+                          # ("/bin/sh: 1: Syntax error: "(" unexpected"). Leaving -fprofile-use alone is safe:
+                          # clang just uses the profile if present, or warns, it doesn't error.
                           if new_txt != txt:
                               with open(p, "w") as f:
                                   f.write(new_txt)
