@@ -712,6 +712,14 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           export ROOMSERVICE_BRANCHES="lineage-20 lineage-19.1 lineage-18.1"
 
+          # DISABLE_LTO is Soong's own, authoritative LTO override (build/soong/cc/lto.go) - it
+          # forces LTO off for every module regardless of how that module enabled it (a literal
+          # "-flto=thin" cflag, OR a Blueprint `lto: { thin: true }` property, which FIX 10's
+          # text-based patching below cannot see or touch). bionic enables LTO via the latter,
+          # which is why "BIONIC_STOP_UNWIND ... this directive must appear between .cfi_startproc
+          # and .cfi_endproc directives" showed up in libc_init_dynamic.cpp despite FIX 10.
+          export DISABLE_LTO=true
+
           export CFLAGS="$CFLAGS -Wno-error=format -g0 -fno-lto"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0 -fno-lto"
 
@@ -737,6 +745,9 @@ jobs:
           export SOONG_JAVA_MEMORY="-Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
           export ROOMSERVICE_BRANCHES="lineage-20 lineage-19.1 lineage-18.1"
+
+          # See the Soong bootstrap step above for why this is here.
+          export DISABLE_LTO=true
 
           export CFLAGS="$CFLAGS -Wno-error=format -g0 -fno-lto"
           export CXXFLAGS="$CXXFLAGS -Wno-error=format -g0 -fno-lto"
