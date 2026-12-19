@@ -509,7 +509,14 @@ jobs:
                           new_txt = txt
                           new_txt = new_txt.replace('"-flto=thin"', '"-fno-lto"')
                           new_txt = new_txt.replace('"-fsplit-lto-unit"', '"-fno-lto"')
-                          new_txt = new_txt.replace('"-Wno-backend-plugin"', '"-Wno-unused-command-line-argument"')
+                          # NOTE: intentionally NOT touching "-Wno-backend-plugin" anymore.
+                          # This flag suppresses Clang's -Wbackend-plugin warnings, which include
+                          # PGO/AFDO "function control flow change detected (hash mismatch)" notices -
+                          # expected and harmless on a patched/forked tree, since the stock profile
+                          # (toolchain/pgo-profiles/...) was built against unmodified AOSP sources.
+                          # Replacing "-Wno-backend-plugin" with an unrelated suppression removed that
+                          # protection, so -Werror turned those expected mismatch warnings into hard
+                          # "3 errors generated" build failures in art/dexlayout/dexlayout.cc.
                           # NOTE: intentionally NOT touching "-fprofile-use=..." literals anymore.
                           # Several Go sources build this flag with fmt.Sprintf("-fprofile-use=%s", profilePath);
                           # replacing just the quoted format string here strips the %s verb while the
