@@ -608,6 +608,58 @@ jobs:
           print("✅ Patched external/kotlinx.coroutines/Android.bp (added annotations to kotlinx_coroutines-host).")
           PYEOF
 
+          # --- FIX 14: Force-disable LTO at the Blueprint property level under bionic/ ---
+          # DISABLE_LTO=true (set as an env var later, in the Soong bootstrap and build steps)
+          # only overrides Soong's *default* LTO setting. If a module (like bionic/libc) declares
+          # an explicit `lto: { thin: true }` property directly in its own Android.bp, that
+          # explicit setting can still win over the env var depending on Soong version. This is
+          # almost certainly why "BIONIC_STOP_UNWIND ... this directive must appear between
+          # .cfi_startproc and .cfi_endproc directives" in libc_init_dynamic.cpp kept recurring:
+          # LTO's cross-function optimization reorders/inlines code in a way that breaks the
+          # hand-written CFI unwind-stop assembly. Rather than hope the env var reaches it, this
+          # directly rewrites any `lto: { ... }` property block under bionic/ to `never: true`.
+          echo "Force-disabling any explicit lto: {} properties under bionic/..."
+          python3 - <<'PYEOF'
+          import os, re
+
+          target_dir = "bionic"
+          patched = 0
+
+          if not os.path.isdir(target_dir):
+              print(f"⚠️ {target_dir} directory not found, skipping FIX 14.")
+          else:
+              for root, dirs, files in os.walk(target_dir):
+                  for fn in files:
+                      if not fn.endswith(".bp"):
+                          continue
+                      path = os.path.join(root, fn)
+                      try:
+                          with open(path, "r") as f:
+                              content = f.read()
+                      except Exception as e:
+                          print(f"⚠️ Failed to read {path}: {e}")
+                          continue
+
+                      if "lto:" not in content and "lto :" not in content:
+                          continue
+
+                      # Match a top-level `lto: { ... }` block (no nested braces expected here)
+                      # and replace its contents outright with `never: true`.
+                      new_content, n = re.subn(
+                          r'lto\s*:\s*\{[^{}]*\}',
+                          'lto: {\n        never: true,\n    }',
+                          content,
+                      )
+
+                      if n > 0 and new_content != content:
+                          with open(path, "w") as f:
+                              f.write(new_content)
+                          patched += n
+                          print(f"✅ Forced lto: {{ never: true }} ({n} block(s)) in {path}")
+
+              print(f"FIX 14 completed: {patched} lto block(s) forced off under bionic/.")
+          PYEOF
+
       - name: 🔧 Fix exynos5 dependency conflict & ensure ExynosRect.h
         run: |
           echo "Cleaning exynos5 dependency from device tree dependency files (prevents roomservice conflict)..."
